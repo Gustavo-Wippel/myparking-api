@@ -1,7 +1,18 @@
+# Configuração COMUM a todos os ambientes.
+# O que muda por ambiente fica em application-<perfil>.yaml ou em variáveis de ambiente.
+# Segredos nunca ficam aqui: só referências a variáveis (ADR 0004).
 spring:
+  application:
+    name: myparking-api
+
   # Datasource padrão: servidor do AUTENTICADOR.
-  # As conexões dos tenants NÃO ficam aqui: serão lidas da tabela de tenants do autenticador.
+  # As conexões das Empresas NÃO ficam aqui: serão lidas do cadastro de Empresas no autenticador.
+  # A URL não tem valor comum: cada ambiente define a sua (no dev, em application-dev.yaml;
+  # fora dele, pela variável SPRING_DATASOURCE_URL). Sem ela, a API não sobe.
   datasource:
-    url: jdbc:postgresql://localhost:5432/autenticador
-    username: auth_admin
-    password: auth_admin
+    username: parking_auth_app
+    # Sem valor padrão de propósito: nenhuma senha de desenvolvimento pode valer em outro ambiente.
+    # Atenção: o Spring Boot NÃO falha ao subir com um placeholder sem valor; o texto
+    # "${AUTH_DB_PASSWORD}" vira a senha literal, e o erro só aparece na primeira conexão
+    # (o Hikari é lazy).
+    password: ${AUTH_DB_PASSWORD}
