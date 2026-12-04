@@ -5,14 +5,29 @@ spring:
   application:
     name: myparking-api
 
-  # Datasource padrão: servidor do AUTENTICADOR.
+  # Datasource padrão: servidor do AUTENTICADOR (montado em shared/config/AuthDataSourceConfig).
   # As conexões das Empresas NÃO ficam aqui: serão lidas do cadastro de Empresas no autenticador.
   # A URL não tem valor comum: cada ambiente define a sua (no dev, em application-dev.yaml;
   # fora dele, pela variável SPRING_DATASOURCE_URL). Sem ela, a API não sobe.
   datasource:
     username: parking_auth_app
     # Sem valor padrão de propósito: nenhuma senha de desenvolvimento pode valer em outro ambiente.
-    # Atenção: o Spring Boot NÃO falha ao subir com um placeholder sem valor; o texto
-    # "${AUTH_DB_PASSWORD}" vira a senha literal, e o erro só aparece na primeira conexão
-    # (o Hikari é lazy).
+    # O Spring Boot não falha sozinho com um placeholder sem valor (o texto vira a senha literal),
+    # mas o Flyway conecta na inicialização, então uma senha ausente ou errada derruba o boot.
     password: ${AUTH_DB_PASSWORD}
+    hikari:
+      # Aparece nos logs e nas métricas; os pools das Empresas serão "tenant-<slug>".
+      pool-name: auth
+
+  jpa:
+    # Desliga o "Open Session in View": sem ele, a conexão não fica presa durante a requisição
+    # inteira (inclusive na serialização do JSON). Para o multi-tenant, também evita abrir uma
+    # conexão antes de a Empresa ser definida.
+    open-in-view: false
+    hibernate:
+      # Quem cria e altera tabelas é o Flyway; o Hibernate só confere se as entidades batem com o banco.
+      ddl-auto: validate
+
+  flyway:
+    # Migrations do autenticador; as das Empresas ficarão em db/migration/tenant (rodadas pela API).
+    locations: classpath:db/migration/autenticador

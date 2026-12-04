@@ -41,7 +41,7 @@ Ao fim desta fase: os dois servidores sobem sem bancos de demonstração, e a AP
 ## Fase 1: Infraestrutura base
 Ao fim desta fase: JPA e Flyway funcionando no autenticador, a tabela de **Empresas** criada, erros padronizados e logs com `requestId`.
 
-- [ ] **T1.1: JPA e Flyway no autenticador**
+- [x] **T1.1: JPA e Flyway no autenticador**
   - **O que:**
     - Adicionar Spring Data JPA, o starter do Flyway e o módulo do Flyway para PostgreSQL. **Primeiro passo: verificar a compatibilidade com o Spring Boot 4.0.8** (risco da análise).
     - Configurar a unidade de persistência do autenticador de forma explícita (pacote `platform`).
@@ -285,3 +285,4 @@ Ao fim desta fase: um teste automatizado prova, a cada build, que uma **Empresa*
 
 - **2026-12-04, T0.1:** `parking_auth_app` (dono do `autenticador`) e `parking_provisioner` (`CREATEDB CREATEROLE`) criados por scripts `.sh` de inicialização; senhas no `.env` com *fail fast* (`${VAR:?}`); bancos `tenant_demo_*` removidos. Desvios: script do `postgres-auth` em `.sh` (e não `.sql`) para ler a senha de variável de ambiente; `*.sh` forçado para LF no `.gitattributes`; o comando "Verificar" ganhou `-d postgres`. Commit: `53cbac7`.
 - **2026-12-04, T0.2:** perfil `dev` ativado pelo `spring-boot-maven-plugin` (o `.jar` sobe sem perfil); o `application-dev.yaml` importa o `.env` (`optional:file:.env[.properties]`) como fonte única de senhas; a API conecta como `parking_auth_app` (confirmado na `pg_stat_activity`); `org.jetbrains:annotations` removida (não era usada); `ApiApplicationTests` com `@ActiveProfiles("dev")`. Desvio: chaves `TENANT_CREDENTIALS_KEY`/`PLATFORM_KEY` adiadas para T2.1/T2.5. Achado: placeholder sem valor não derruba o boot (o `Binder` o mantém literal, e o Hikari é lazy); decidido resolver na T1.1, com o Flyway conectando no boot. Commit: `a2b1815`.
+- **2026-12-04, T1.1:** `spring-boot-starter-data-jpa`, `spring-boot-starter-flyway` e `flyway-database-postgresql` (versões do BOM do Boot 4.0.8: Hibernate 7.2.24, Flyway 11.14.1); `AuthDataSourceConfig` com `DataSource` (pool `auth`), `EntityManagerFactory` (unidade `auth`, pacote `platform`) e `JpaTransactionManager`, todos `@Primary`, configuração em `spring.datasource.*` e fábrica pelo `EntityManagerFactoryBuilder` (confirmado em execução: `hbm2ddl.auto=validate` e nomes em snake_case aplicados); `open-in-view: false`; Flyway em `db/migration/autenticador`. A `flyway_schema_history` é criada mesmo sem migrations (dona: `parking_auth_app`). *Fail fast* confirmado: com a senha errada ou ausente, a API não sobe. Compatibilidade: no Boot 4 o Flyway exige o starter (o `flyway-core` sozinho não ativa a autoconfiguração). Commit: pendente.
