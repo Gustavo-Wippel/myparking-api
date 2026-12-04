@@ -98,7 +98,7 @@ Ao final do ciclo, o Gustavo deve saber explicar e demonstrar:
 - **RN-08:** Nenhum dado de uma **Empresa** pode ser lido ou gravado por uma requisição de outra **Empresa**.
 - **RN-09:** Somente uma **Empresa** `ACTIVE` atende requisições. As mudanças de status seguem o ciclo de vida da [0006](../decisoes/0006-ciclo-de-vida-da-empresa.md); qualquer outra transição é recusada.
 - **RN-10:** Duas alterações simultâneas na mesma **Empresa** não podem sobrescrever uma à outra em silêncio. A segunda é recusada.
-- **RN-11:** O CNPJ de uma **Empresa** é obrigatório, válido (dígito verificador) e único entre todas as **Empresas**.
+- **RN-11:** O CNPJ de uma **Empresa** é obrigatório, válido (dígito verificador) e único entre todas as **Empresas**. Aceita os dois formatos: o numérico e o **alfanumérico** (emitido pela Receita desde 31/07/2026: 12 caracteres `A-Z0-9` e 2 dígitos verificadores numéricos, calculados com o valor ASCII − 48 de cada caractere). É guardado sem máscara e em maiúsculas. *(Atualizado em 2026-12-04, durante a T1.2.)*
 - **RN-12:** O slug de uma **Empresa** é único e imutável. O nome de exibição pode ser alterado.
 - **RN-13:** Toda suspensão exige um motivo.
 

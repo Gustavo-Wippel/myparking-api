@@ -52,7 +52,7 @@ Ao fim desta fase: JPA e Flyway funcionando no autenticador, a tabela de **Empre
   - **Aceite:** a API sobe e a `flyway_schema_history` existe no `autenticador`; sem a `AUTH_DB_PASSWORD` (ou com ela errada), a API **não sobe**, porque o Flyway conecta no boot e fecha o achado de *fail fast* da T0.2. (RF-04)
   - **Verificar:** `./mvnw spring-boot:run`; `psql ... -c '\dt'` no autenticador
 
-- [ ] **T1.2: Tabelas e entidade `Tenant`**
+- [x] **T1.2: Tabelas e entidade `Tenant`**
   - **O que:**
     - Migration `V1__tenant.sql` com as tabelas:
       - `tenant`: `id` UUID, `slug` único, `name`, `cnpj` único, `status`, `db_host`, `db_port`, `db_name`, `db_username`, `db_password_encrypted`, `version`, datas.
@@ -97,13 +97,13 @@ Ao fim desta fase: `POST /platform/tenants` cria uma **Empresa** de ponta a pont
   - **O que:**
     - O DTO `CreateTenantRequest` (`name`, `slug`, `cnpj`) e as validações:
       - slug: `^[a-z0-9]+(-[a-z0-9]+)*$`, com tamanho que garanta o nome do banco dentro do limite;
-      - CNPJ: anotação `@Cnpj` que valida o dígito verificador.
+      - CNPJ: anotação `@Cnpj` que valida o dígito verificador nos formatos numérico **e alfanumérico** (RN-11), depois de normalizar a entrada (sem máscara, em maiúsculas).
     - A derivação dos nomes `parking_<slug>` e `parking_<slug>_user`, validados por `^parking_[a-z0-9_]{1,50}$`.
     - Slug ou CNPJ duplicado responde `409 TENANT_ALREADY_EXISTS`.
     - Não existe operação que altere o slug.
   - **Arquivos:** `platform/dto/CreateTenantRequest.java`, `shared/validation/Cnpj.java`, `shared/validation/CnpjValidator.java`, `tenancy/TenantDatabaseNames.java`, testes unitários
   - **Conceito:** Bean Validation customizada; validação em lista permitida (*allowlist*) contra SQL injection. (ADR 0003)
-  - **Aceite:** testes unitários com CNPJs válidos e inválidos, slugs válidos e inválidos (maiúsculas, acento, `;`, tamanho) e nomes derivados. (RN-11, RN-12)
+  - **Aceite:** testes unitários com CNPJs válidos e inválidos (numéricos e alfanuméricos, conferidos no simulador da Receita), slugs válidos e inválidos (maiúsculas, acento, `;`, tamanho) e nomes derivados. (RN-11, RN-12)
   - **Verificar:** `./mvnw test`
 
 - [ ] **T2.3: Migration inicial do banco da Empresa**
@@ -285,4 +285,5 @@ Ao fim desta fase: um teste automatizado prova, a cada build, que uma **Empresa*
 
 - **2026-12-04, T0.1:** `parking_auth_app` (dono do `autenticador`) e `parking_provisioner` (`CREATEDB CREATEROLE`) criados por scripts `.sh` de inicialização; senhas no `.env` com *fail fast* (`${VAR:?}`); bancos `tenant_demo_*` removidos. Desvios: script do `postgres-auth` em `.sh` (e não `.sql`) para ler a senha de variável de ambiente; `*.sh` forçado para LF no `.gitattributes`; o comando "Verificar" ganhou `-d postgres`. Commit: `53cbac7`.
 - **2026-12-04, T0.2:** perfil `dev` ativado pelo `spring-boot-maven-plugin` (o `.jar` sobe sem perfil); o `application-dev.yaml` importa o `.env` (`optional:file:.env[.properties]`) como fonte única de senhas; a API conecta como `parking_auth_app` (confirmado na `pg_stat_activity`); `org.jetbrains:annotations` removida (não era usada); `ApiApplicationTests` com `@ActiveProfiles("dev")`. Desvio: chaves `TENANT_CREDENTIALS_KEY`/`PLATFORM_KEY` adiadas para T2.1/T2.5. Achado: placeholder sem valor não derruba o boot (o `Binder` o mantém literal, e o Hikari é lazy); decidido resolver na T1.1, com o Flyway conectando no boot. Commit: `a2b1815`.
-- **2026-12-04, T1.1:** `spring-boot-starter-data-jpa`, `spring-boot-starter-flyway` e `flyway-database-postgresql` (versões do BOM do Boot 4.0.8: Hibernate 7.2.24, Flyway 11.14.1); `AuthDataSourceConfig` com `DataSource` (pool `auth`), `EntityManagerFactory` (unidade `auth`, pacote `platform`) e `JpaTransactionManager`, todos `@Primary`, configuração em `spring.datasource.*` e fábrica pelo `EntityManagerFactoryBuilder` (confirmado em execução: `hbm2ddl.auto=validate` e nomes em snake_case aplicados); `open-in-view: false`; Flyway em `db/migration/autenticador`. A `flyway_schema_history` é criada mesmo sem migrations (dona: `parking_auth_app`). *Fail fast* confirmado: com a senha errada ou ausente, a API não sobe. Compatibilidade: no Boot 4 o Flyway exige o starter (o `flyway-core` sozinho não ativa a autoconfiguração). Commit: pendente.
+- **2026-12-04, T1.1:** `spring-boot-starter-data-jpa`, `spring-boot-starter-flyway` e `flyway-database-postgresql` (versões do BOM do Boot 4.0.8: Hibernate 7.2.24, Flyway 11.14.1); `AuthDataSourceConfig` com `DataSource` (pool `auth`), `EntityManagerFactory` (unidade `auth`, pacote `platform`) e `JpaTransactionManager`, todos `@Primary`, configuração em `spring.datasource.*` e fábrica pelo `EntityManagerFactoryBuilder` (confirmado em execução: `hbm2ddl.auto=validate` e nomes em snake_case aplicados); `open-in-view: false`; Flyway em `db/migration/autenticador`. A `flyway_schema_history` é criada mesmo sem migrations (dona: `parking_auth_app`). *Fail fast* confirmado: com a senha errada ou ausente, a API não sobe. Compatibilidade: no Boot 4 o Flyway exige o starter (o `flyway-core` sozinho não ativa a autoconfiguração). Commit: `7f300b2`.
+- **2026-12-04, T1.2:** `V1__tenant.sql` (`tenant` e `tenant_status_history`, com `UNIQUE` e `CHECK` de slug, CNPJ, status, porta e nomes `parking_*`, e índice na FK do histórico); entidades `Tenant` (raiz do agregado, UUID v7, `@Version`, slug e nomes do banco `updatable = false`) e `TenantStatusHistory` (`@Immutable`, criada só pelo `Tenant` via cascade); `TenantStatus` gravado como `STRING`; um único `TenantRepository`. Verificado: `validate` passa; UUID v7, `version=0` e histórico por cascade conferidos com um teste temporário; `CHECK`s conferidas no `psql`. Mudanças: **CNPJ alfanumérico** (RN-11 atualizada na análise e na T2.2) e `varchar(14)` em vez de `char(14)`. Commit: pendente.
