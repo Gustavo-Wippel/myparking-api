@@ -1,0 +1,287 @@
+# Plano 001: Multi-tenant (banco por Empresa)
+
+- **Análise:** [001](../analises/001-multi-tenant.md)
+- **ADRs:** [0001](../decisoes/0001-banco-por-empresa.md), [0002](../decisoes/0002-roteamento-sem-fallback.md), [0003](../decisoes/0003-identificacao-da-empresa-e-nome-do-banco.md), [0004](../decisoes/0004-menor-privilegio-nos-bancos.md), [0005](../decisoes/0005-respostas-de-erro-de-empresa.md), [0006](../decisoes/0006-ciclo-de-vida-da-empresa.md)
+- **Status:** em andamento
+
+> Convenção: cada tarefa inclui os próprios logs e o próprio tratamento de erros; nada disso fica para o fim.
+
+## Decisões tomadas no planejamento
+- **P1:** o usuário de cada **Empresa** tem `CONNECTION LIMIT 10`, e o pool da aplicação fica abaixo disso (ADR 0004).
+- **P2:** a tabela técnica `tenant_metadata` fica **no banco da Empresa**, porque é lida para provar que a requisição chegou ao banco certo. Ao abrir o pool, a API confere se o slug gravado nela bate com o cadastro; se não bater, a **Empresa** fica indisponível (`503`) e é gerado um log de alerta. O Gustavo cogitou colocá-la no autenticador, mas aí ela não provaria o roteamento.
+- **P3:** uma **Empresa** em `PROVISIONING` ou `FAILED` responde `503 TENANT_UNAVAILABLE` (ADR 0005).
+- **P4:** a chave da plataforma ausente ou inválida responde `401 PLATFORM_KEY_INVALID`, com comparação em tempo constante (ADR 0005).
+- **P5:** slug ou CNPJ duplicado responde `409 TENANT_ALREADY_EXISTS` (ADR 0005).
+- **P6:** a ordem e o tamanho das tarefas ficam como estão; uma tarefa grande demais é dividida durante a implementação.
+> Pacotes: `shared` (erros, logs, configuração comum), `platform` (cadastro e gestão de **Empresas**, no autenticador), `tenancy` (contexto, roteamento e provisionamento), `tenant` (entidades do banco da **Empresa**).
+
+## Fase 0: Ambiente com menor privilégio
+Ao fim desta fase: os dois servidores sobem sem bancos de demonstração, e a API se conecta ao autenticador com um usuário que não é superusuário.
+
+- [x] **T0.1: Scripts de inicialização dos servidores**
+  - **O que:**
+    - `postgres-auth`: um script cria o `parking_auth_app` (`LOGIN`, sem `SUPERUSER`) como dono do banco `autenticador`.
+    - `postgres-tenants`: o script atual (`tenant_demo_a` e `tenant_demo_b`) é removido. Um novo cria o `parking_provisioner` com `CREATEDB CREATEROLE`, sem `SUPERUSER`.
+    - As senhas vêm de variáveis de ambiente do compose, com um `.env.example` versionado e o `.env` no `.gitignore`.
+  - **Arquivos:** `docker-compose.yml`, `docker/postgres-auth/init/*.sh`, `docker/postgres-tenants/init/*.sh`, `.env.example`, `.gitignore`, `.gitattributes`
+  - **Conceito:** atributos de usuário do PostgreSQL; superusuário só na inicialização; segredos fora do repositório.
+  - **Aceite:** `\du` mostra os dois usuários com os atributos corretos e nenhum dos dois é superusuário; não existe mais nenhum banco `tenant_demo_*`. (ADR 0004)
+  - **Verificar:** `docker compose down -v && docker compose up -d`; `docker exec myparking-db-tenants psql -U tenants_admin -d postgres -c '\du'`
+
+- [x] **T0.2: Perfis e configuração da API**
+  - **O que:**
+    - `application.yaml` com a configuração comum, `application-dev.yaml` com padrões locais e perfil `dev` ativo no desenvolvimento.
+    - A API passa a usar `parking_auth_app`. Os segredos ficam em variáveis de ambiente (`AUTH_DB_PASSWORD`, `PROVISIONER_DB_PASSWORD`). As chaves `TENANT_CREDENTIALS_KEY` e `PLATFORM_KEY` entram nas tarefas que as usam (T2.1 e T2.5).
+    - Corrigir a dependência `org.jetbrains:annotations` com `<version>RELEASE</version>` no `pom.xml`, que deixa o build imprevisível.
+  - **Arquivos:** `src/main/resources/application.yaml`, `application-dev.yaml`, `pom.xml`
+  - **Conceito:** perfis do Spring; configuração externa e variáveis de ambiente; build reproduzível.
+  - **Aceite:** a API sobe no perfil `dev` e o `/database-test` responde conectado como `parking_auth_app`.
+  - **Verificar:** `./mvnw spring-boot:run`; `curl localhost:8080/database-test`
+
+## Fase 1: Infraestrutura base
+Ao fim desta fase: JPA e Flyway funcionando no autenticador, a tabela de **Empresas** criada, erros padronizados e logs com `requestId`.
+
+- [ ] **T1.1: JPA e Flyway no autenticador**
+  - **O que:**
+    - Adicionar Spring Data JPA, o starter do Flyway e o módulo do Flyway para PostgreSQL. **Primeiro passo: verificar a compatibilidade com o Spring Boot 4.0.8** (risco da análise).
+    - Configurar a unidade de persistência do autenticador de forma explícita (pacote `platform`).
+    - Flyway lendo `db/migration/autenticador`.
+    - `spring.jpa.open-in-view=false`.
+  - **Arquivos:** `pom.xml`, `shared/config/AuthDataSourceConfig.java`, `application.yaml`
+  - **Conceito:** `EntityManagerFactory` e unidade de persistência; por que configurá-la explicitamente quando vai existir uma segunda; o que o `open-in-view` faz e por que desligá-lo.
+  - **Aceite:** a API sobe e a `flyway_schema_history` existe no `autenticador`; sem a `AUTH_DB_PASSWORD` (ou com ela errada), a API **não sobe**, porque o Flyway conecta no boot e fecha o achado de *fail fast* da T0.2. (RF-04)
+  - **Verificar:** `./mvnw spring-boot:run`; `psql ... -c '\dt'` no autenticador
+
+- [ ] **T1.2: Tabelas e entidade `Tenant`**
+  - **O que:**
+    - Migration `V1__tenant.sql` com as tabelas:
+      - `tenant`: `id` UUID, `slug` único, `name`, `cnpj` único, `status`, `db_host`, `db_port`, `db_name`, `db_username`, `db_password_encrypted`, `version`, datas.
+      - `tenant_status_history`.
+    - Entidade `Tenant` com `@Version`, enum `TenantStatus`, entidade `TenantStatusHistory` e repositórios.
+  - **Arquivos:** `db/migration/autenticador/V1__tenant.sql`, `platform/Tenant.java`, `platform/TenantStatus.java`, `platform/TenantStatusHistory.java`, `platform/TenantRepository.java`
+  - **Conceito:** mapeamento JPA (`@Entity`, `@Enumerated`, UUID); `@Version`; por que o histórico é uma tabela separada.
+  - **Aceite:** as tabelas existem e a validação de esquema do Hibernate (`ddl-auto=validate`) passa. (RF-01, RF-09)
+  - **Verificar:** `./mvnw spring-boot:run` sem erros de validação
+
+- [ ] **T1.3: `requestId`, MDC e formato dos logs**
+  - **O que:**
+    - Um filtro que lê o `X-Request-ID` (se for válido) ou gera um UUID, coloca no MDC, devolve no header da resposta e limpa o MDC no `finally`.
+    - Logs em texto com `requestId` no `dev`; JSON estruturado fora do `dev`.
+  - **Arquivos:** `shared/logging/RequestIdFilter.java`, `application.yaml`, `application-dev.yaml`
+  - **Conceito:** filtros de servlet e a ordem entre eles; MDC; correlation id; logs estruturados.
+  - **Aceite:** toda linha de log de uma requisição traz o `requestId`; o header de resposta `X-Request-ID` está presente; um `X-Request-ID` recebido e válido é reaproveitado.
+  - **Verificar:** `curl -i -H 'X-Request-ID: teste-123' localhost:8080/database-test` e conferir o log
+
+- [ ] **T1.4: Erros padronizados com `ProblemDetail`**
+  - **O que:**
+    - Uma exceção base `ApiException` (com status e `code`) e um `@RestControllerAdvice` que devolve `ProblemDetail` com `code` e `requestId`.
+    - Tratar erros de validação (Bean Validation) com a lista de campos.
+    - Um erro inesperado vira `500`, sem stack trace na resposta, mas com log completo.
+    - Resolver o TODO de erros do `ParkingController`.
+  - **Arquivos:** `shared/error/ApiException.java`, `shared/error/GlobalExceptionHandler.java`, `parking/ParkingController.java`
+  - **Conceito:** RFC 9457; `@RestControllerAdvice`; por que não vazar stack trace. (ADR 0005)
+  - **Aceite:** um `POST /parking/checkin` com o corpo inválido responde `400` em `ProblemDetail` com os campos e o `requestId`.
+  - **Verificar:** `curl -i -X POST localhost:8080/parking/checkin -H 'Content-Type: application/json' -d '{}'`
+
+## Fase 2: Provisionamento
+Ao fim desta fase: `POST /platform/tenants` cria uma **Empresa** de ponta a ponta (usuário, banco, permissões e migrations), e as **Empresas** de demonstração nascem sozinhas no perfil `dev`.
+
+- [ ] **T2.1: Criptografia das senhas (AES-GCM)**
+  - **O que:** a classe `CredentialCipher` usa AES-256-GCM com a chave de `TENANT_CREDENTIALS_KEY` e um *nonce* aleatório de 12 bytes por operação, gravado junto com o texto cifrado. A API não sobe se a chave estiver ausente ou com tamanho inválido.
+  - **Arquivos:** `tenancy/crypto/CredentialCipher.java`, `src/test/.../CredentialCipherTest.java`
+  - **Conceito:** criptografia simétrica autenticada; *nonce*; por que nunca reutilizá-lo; *fail fast* na configuração. (ADR 0004)
+  - **Aceite:** testes unitários cobrindo: criptografar e descriptografar devolve o original; dois resultados da mesma senha são diferentes; um texto cifrado adulterado é rejeitado.
+  - **Verificar:** `./mvnw test -Dtest=CredentialCipherTest`
+
+- [ ] **T2.2: Regras de cadastro da Empresa**
+  - **O que:**
+    - O DTO `CreateTenantRequest` (`name`, `slug`, `cnpj`) e as validações:
+      - slug: `^[a-z0-9]+(-[a-z0-9]+)*$`, com tamanho que garanta o nome do banco dentro do limite;
+      - CNPJ: anotação `@Cnpj` que valida o dígito verificador.
+    - A derivação dos nomes `parking_<slug>` e `parking_<slug>_user`, validados por `^parking_[a-z0-9_]{1,50}$`.
+    - Slug ou CNPJ duplicado responde `409 TENANT_ALREADY_EXISTS`.
+    - Não existe operação que altere o slug.
+  - **Arquivos:** `platform/dto/CreateTenantRequest.java`, `shared/validation/Cnpj.java`, `shared/validation/CnpjValidator.java`, `tenancy/TenantDatabaseNames.java`, testes unitários
+  - **Conceito:** Bean Validation customizada; validação em lista permitida (*allowlist*) contra SQL injection. (ADR 0003)
+  - **Aceite:** testes unitários com CNPJs válidos e inválidos, slugs válidos e inválidos (maiúsculas, acento, `;`, tamanho) e nomes derivados. (RN-11, RN-12)
+  - **Verificar:** `./mvnw test`
+
+- [ ] **T2.3: Migration inicial do banco da Empresa**
+  - **O que:** `db/migration/tenant/V1__tenant_metadata.sql` cria uma tabela técnica `tenant_metadata` (slug e data de provisionamento), preenchida no provisionamento. Ela permite que cada banco "diga de quem é": prova o roteamento e serve à verificação de integridade da T3.3 (P2).
+  - **Arquivos:** `db/migration/tenant/V1__tenant_metadata.sql`
+  - **Conceito:** um conjunto de migrations separado para N bancos.
+  - **Aceite:** o script é aplicável a um banco vazio. (RF-04)
+  - **Verificar:** coberto pela T2.4
+
+- [ ] **T2.4: Provisionador de banco (PostgreSQL)**
+  - **O que:** a classe `TenantDatabaseProvisioner` usa a conexão do `parking_provisioner` (só para isto) e executa passos idempotentes, cada um consultando o catálogo antes de agir:
+    1. `pg_roles`: cria o `parking_<slug>_user` com uma senha forte gerada e `CONNECTION LIMIT 10` (P1); se ele já existir, redefine a senha.
+    2. `GRANT parking_<slug>_user TO parking_provisioner WITH SET TRUE`: necessário para criar um banco cujo dono é outro usuário (documentação do PostgreSQL 17).
+    3. `pg_database`: cria o `parking_<slug>` com `OWNER parking_<slug>_user`, fora de transação.
+    4. `REVOKE CONNECT ON DATABASE ... FROM PUBLIC` e `GRANT CONNECT ... TO parking_<slug>_user`.
+    5. Flyway (`db/migration/tenant`) conectado como o usuário da **Empresa**.
+
+    Todo nome é validado antes de ser concatenado, e nenhuma senha aparece em log.
+  - **Arquivos:** `tenancy/provisioning/TenantDatabaseProvisioner.java`, `tenancy/provisioning/ProvisionerDataSourceConfig.java`
+  - **Conceito:** DDL fora de transação; idempotência; `SET ROLE` e `ADMIN OPTION` no PostgreSQL 16 ou superior; por que o Flyway roda como o dono do banco. (ADRs 0003 e 0004)
+  - **Aceite:** depois de rodar duas vezes seguidas, o resultado é o mesmo, sem erro; o usuário de uma **Empresa** **não** consegue se conectar ao banco de outra. (RN-08, RN-06)
+  - **Verificar:** rodar via a T2.5; `psql -U parking_demo_a_user -d parking_demo_b` precisa falhar com `permission denied`
+
+- [ ] **T2.5: Serviço e endpoints de provisionamento**
+  - **O que:**
+    - Um filtro da chave da plataforma (`X-Platform-Key`) em `/platform/**`, com comparação em tempo constante. Chave ausente ou inválida responde `401 PLATFORM_KEY_INVALID` (P4).
+    - `POST /platform/tenants`: grava a **Empresa** como `PROVISIONING` com histórico; provisiona; grava `ACTIVE` ou `FAILED`, com histórico e log de auditoria. Responde `201` sem nenhuma credencial.
+    - `GET /platform/tenants` e `GET /platform/tenants/{id}`.
+    - Os endpoints da plataforma só tocam o autenticador.
+  - **Arquivos:** `shared/security/PlatformKeyFilter.java`, `platform/TenantProvisioningService.java`, `platform/PlatformTenantController.java`, `platform/dto/TenantResponse.java`
+  - **Conceito:** orquestração de passos com estado; por que gravar `PROVISIONING` antes de começar; comparação em tempo constante (*timing attack*).
+  - **Aceite:** sem a chave, a requisição é recusada; com a chave, a **Empresa** é criada como `ACTIVE` e o banco existe com a `tenant_metadata` preenchida; uma falha no meio deixa a **Empresa** `FAILED` com o motivo no histórico. (RF-01, RF-05, RF-07, RF-09, RN-04, RN-05, RN-06)
+  - **Verificar:** `curl -i -X POST localhost:8080/platform/tenants -H "X-Platform-Key: $PLATFORM_KEY" -H 'Content-Type: application/json' -d '{"name":"Estacionamento Centro","slug":"centro","cnpj":"..."}'`
+
+- [ ] **T2.6: Reprocessamento**
+  - **O que:** `POST /platform/tenants/{id}/reprocess` faz `FAILED → PROVISIONING` e executa o provisionamento de novo, aproveitando os passos idempotentes da T2.4. Fora de `FAILED`, responde `409`.
+  - **Arquivos:** `platform/TenantProvisioningService.java`, `platform/PlatformTenantController.java`
+  - **Conceito:** idempotência na prática: retomar de onde parou.
+  - **Aceite:** uma **Empresa** que falhou (simulada, por exemplo, com o servidor das **Empresas** parado) termina `ACTIVE` depois de reprocessada. (RF-06, ADR 0006)
+  - **Verificar:** parar o `postgres-tenants`, criar uma **Empresa** (fica `FAILED`), subir o servidor, chamar o `reprocess`
+
+- [ ] **T2.7: Empresas de demonstração (perfil `dev`)**
+  - **O que:** um `ApplicationRunner` com `@Profile("dev")` provisiona `demo-a` e `demo-b`, só se elas ainda não existirem, chamando o mesmo serviço da T2.5.
+  - **Arquivos:** `platform/dev/DemoTenantsInitializer.java`
+  - **Conceito:** inicialização condicionada a perfil; reaproveitar o fluxo oficial em vez de criar um atalho.
+  - **Aceite:** depois de um `docker compose down -v` e de subir a API, `demo-a` e `demo-b` existem e estão `ACTIVE`; ao reiniciar a API, nada é duplicado. (RF-10)
+  - **Verificar:** `curl -H "X-Platform-Key: $PLATFORM_KEY" localhost:8080/platform/tenants`
+
+## Fase 3: Roteamento
+Ao fim desta fase: uma requisição com `X-Tenant-ID: demo-a` lê o banco da `demo-a`, e qualquer situação irregular devolve o erro definido no ADR 0005.
+
+- [ ] **T3.1: Contexto da Empresa e filtro**
+  - **O que:**
+    - `TenantContext` (um `ThreadLocal`) e uma interface `TenantResolver`. A implementação do perfil `dev` lê o `X-Tenant-ID`; no próximo ciclo, ela é trocada pela do JWT.
+    - O `TenantFilter` roda depois do filtro do `requestId`: define o contexto e o MDC (`tenant`) e limpa os dois no `finally`.
+    - As rotas `/platform/**` e `/actuator/**` não exigem **Empresa**; as demais exigem, e sem ela respondem `400 TENANT_REQUIRED`.
+  - **Arquivos:** `tenancy/TenantContext.java`, `tenancy/TenantResolver.java`, `tenancy/HeaderTenantResolver.java`, `tenancy/TenantFilter.java`
+  - **Conceito:** `ThreadLocal` e o vazamento entre requisições; por que limpar no `finally`; inversão de dependência (o resolver pode ser trocado).
+  - **Aceite:** sem o header, uma rota de **Empresa** responde `400`; o log mostra `tenant=demo-a` quando o header é enviado. (RF-02, RF-07, RN-01)
+  - **Verificar:** `curl -i localhost:8080/tenant/info` (sem header)
+
+- [ ] **T3.2: Consulta da Empresa com cache**
+  - **O que:** `TenantRegistry` com Caffeine (1 minuto, no máximo 1.000 entradas, sem guardar slugs inexistentes). O filtro consulta o registro:
+    - inexistente: `403` genérico;
+    - `SUSPENDED`: `403 TENANT_SUSPENDED`;
+    - `PROVISIONING` ou `FAILED`: `503 TENANT_UNAVAILABLE` (P3).
+  - **Arquivos:** `tenancy/TenantRegistry.java`, `tenancy/TenantFilter.java`
+  - **Conceito:** cache com expiração e tamanho máximo; por que não guardar resultados negativos; `403` em vez de `404`. (ADR 0005)
+  - **Aceite:** cada situação devolve o status e o código definidos no ADR 0005; com o log em `DEBUG`, a segunda consulta da mesma **Empresa** não vai ao banco. (RN-02, RN-03, RN-09)
+  - **Verificar:** `curl -i -H 'X-Tenant-ID: nao-existe' localhost:8080/tenant/info`
+
+- [ ] **T3.3: Roteamento de DataSource e pools sob demanda**
+  - **O que:**
+    - `TenantRoutingDataSource` (um `AbstractRoutingDataSource`) **sem** `defaultTargetDataSource`. Ele sobrescreve `determineTargetDataSource` para criar, sob demanda, um pool Hikari por **Empresa**: `computeIfAbsent`, pool pequeno, mínimo de 0 conexões ociosas, nome `tenant-<slug>`, senha descriptografada.
+    - Uma segunda unidade de persistência (pacote `tenant`) aponta para o roteador.
+    - A entidade `TenantMetadata` e o endpoint `GET /tenant/info`, que devolve o slug gravado **no banco da Empresa**.
+    - Uma falha de conexão vira `503 TENANT_UNAVAILABLE`.
+    - **Verificação de integridade (P2):** ao criar o pool, a API lê a `tenant_metadata` e confere se o slug bate com o cadastro. Se não bater, a **Empresa** fica indisponível (`503`) e é gerado um log de alerta.
+  - **Arquivos:** `tenancy/routing/TenantRoutingDataSource.java`, `tenancy/routing/TenantDataSourceFactory.java`, `shared/config/TenantDataSourceConfig.java`, `tenant/TenantMetadata.java`, `tenant/TenantInfoController.java`
+  - **Conceito:** padrão Proxy; o momento em que o Hibernate pede a conexão; concorrência com `ConcurrentHashMap.computeIfAbsent`; duas unidades de persistência. (ADR 0002)
+  - **Aceite:** `X-Tenant-ID: demo-a` devolve `demo-a` e `X-Tenant-ID: demo-b` devolve `demo-b`; o pool só é criado no primeiro acesso, o que aparece no log; se o `db_name` da `demo-a` for alterado de propósito no cadastro para `parking_demo_b`, a resposta é `503`, e não os dados da `demo-b`. (RF-03, RN-08)
+  - **Verificar:** `curl -H 'X-Tenant-ID: demo-a' localhost:8080/tenant/info` e o mesmo com `demo-b`
+
+- [ ] **T3.4: Migrations de todas as Empresas na inicialização**
+  - **O que:** ao subir, a API aplica o Flyway (`db/migration/tenant`) em toda **Empresa** `ACTIVE`, uma de cada vez. Uma falha marca a **Empresa** como indisponível **só em memória** (o roteamento passa a responder `503 TENANT_UNAVAILABLE`), registra o erro e segue para a próxima. Ao fim, um log de resumo (quantas migradas, quantas falharam, versão).
+  - **Arquivos:** `tenancy/migration/TenantMigrationRunner.java`, `tenancy/TenantAvailability.java`
+  - **Conceito:** a mesma migration em N bancos; *advisory lock* do Flyway; isolar falhas. (D8, ADR 0006)
+  - **Aceite:** com uma `V2` de teste, as duas **Empresas** de demonstração são migradas; uma **Empresa** com o banco quebrado não impede a outra e responde `503`. (RF-04)
+  - **Verificar:** criar uma `V2` temporária, reiniciar a API, conferir a `flyway_schema_history` nos dois bancos e depois remover a `V2`
+
+## Fase 4: Ciclo de vida
+Ao fim desta fase: o **Admin da plataforma** suspende e reativa **Empresas**, com efeito imediato na instância e histórico completo.
+
+- [ ] **T4.1: Suspender e reativar**
+  - **O que:**
+    - As regras de transição ficam na própria entidade `Tenant` (`suspend(reason)`, `reactivate()`), seguindo o diagrama do ADR 0006, inclusive `FAILED → SUSPENDED`. Uma transição inválida responde `409 TENANT_STATUS_CONFLICT`.
+    - `POST /platform/tenants/{id}/suspend` (motivo obrigatório) e `POST /platform/tenants/{id}/reactivate`.
+    - Cada mudança grava o histórico e um log de auditoria.
+    - Na suspensão: a **Empresa** sai do cache e o pool dela é fechado.
+    - Um conflito de `@Version` responde `409`.
+  - **Arquivos:** `platform/Tenant.java`, `platform/TenantLifecycleService.java`, `platform/PlatformTenantController.java`, `tenancy/TenantRegistry.java`, `tenancy/routing/TenantRoutingDataSource.java`
+  - **Conceito:** regras de domínio dentro da entidade (modelo rico); travamento otimista na prática; invalidação de cache.
+  - **Aceite:**
+    - Depois de suspensa, a **Empresa** responde `403 TENANT_SUSPENDED` na hora; reativada, volta a ler os mesmos dados.
+    - Suspender sem motivo responde `400`; suspender uma **Empresa** `PROVISIONING` responde `409`.
+    - Um teste com versão desatualizada recebe `409`.
+
+    (RF-06, RF-09, RN-02, RN-07, RN-09, RN-10, RN-13)
+  - **Verificar:** sequência de `curl` (suspender, `tenant/info`, reativar, `tenant/info`) e `./mvnw test`
+
+## Fase 5: Operação
+Ao fim desta fase: o load balancer tem um health check confiável.
+
+- [ ] **T5.1: Health check (liveness e readiness)**
+  - **O que:**
+    - Adicionar o Actuator e expor só o `health`, com os grupos `liveness` e `readiness`. A readiness inclui o banco do autenticador.
+    - Um indicador próprio lista os pools das **Empresas** como informação, fora do grupo de readiness.
+    - Remover o `DatabaseController` (`/database-test`), que fica obsoleto.
+  - **Arquivos:** `pom.xml`, `application.yaml`, `tenancy/health/TenantPoolsHealthIndicator.java`, remover `controller/DatabaseController.java`
+  - **Conceito:** liveness × readiness; por que o banco de uma **Empresa** não derruba a instância. (ADR 0002)
+  - **Aceite:** com o `postgres-tenants` parado, a readiness continua `UP`; com o `postgres-auth` parado, a readiness fica `DOWN`. (RF-08)
+  - **Verificar:** `curl localhost:8080/actuator/health/readiness` nos dois cenários
+
+## Fase 6: Prova de isolamento
+Ao fim desta fase: um teste automatizado prova, a cada build, que uma **Empresa** não enxerga outra.
+
+- [ ] **T6.1: Teste de isolamento com Testcontainers**
+  - **O que:** um teste de integração sobe o PostgreSQL com Testcontainers, provisiona duas **Empresas** pelo serviço real e verifica:
+    1. Uma requisição com `demo-a` lê `demo-a`, e com `demo-b` lê `demo-b`.
+    2. Uma requisição sem header logo depois de uma com `demo-a`, na mesma thread, responde `400` e não reaproveita a **Empresa** anterior.
+    3. O usuário da A não se conecta ao banco da B.
+    4. Os endpoints da plataforma não devolvem dados operacionais.
+  - **Arquivos:** `pom.xml` (Testcontainers), `src/test/.../TenantIsolationIT.java`
+  - **Conceito:** testes de integração com infraestrutura real; o que um teste de isolamento precisa provar.
+  - **Aceite:** o teste passa; quebrar de propósito a limpeza do `TenantContext` faz o teste falhar. (RN-05, RN-08)
+  - **Verificar:** `./mvnw verify`
+
+## Rastreabilidade
+
+| Requisito | Tarefas |
+|---|---|
+| RF-01 | T1.2, T2.5 |
+| RF-02 | T3.1 |
+| RF-03 | T3.3 |
+| RF-04 | T1.1, T2.3, T2.4, T3.4 |
+| RF-05 | T2.4, T2.5 |
+| RF-06 | T2.6, T4.1 |
+| RF-07 | T2.5, T3.1 |
+| RF-08 | T5.1 |
+| RF-09 | T1.2, T2.5, T4.1 |
+| RF-10 | T2.7 |
+| RN-01 | T3.1 |
+| RN-02 | T3.2, T4.1 |
+| RN-03 | T3.2 |
+| RN-04 | T2.5 |
+| RN-05 | T2.5, T6.1 |
+| RN-06 | T2.4, T2.5 |
+| RN-07 | T4.1 |
+| RN-08 | T2.4, T3.3, T6.1 |
+| RN-09 | T3.2, T4.1 |
+| RN-10 | T4.1 |
+| RN-11 | T2.2 |
+| RN-12 | T2.2 |
+| RN-13 | T4.1 |
+
+| Requisito não funcional | Tarefas |
+|---|---|
+| Menor privilégio (ADR 0004) | T0.1, T0.2, T2.4 |
+| Senhas criptografadas e fora dos logs | T2.1, T2.4, T2.5 |
+| Validação contra SQL injection (ADR 0003) | T2.2, T2.4 |
+| Sem fallback / fail closed (ADR 0002) | T3.1, T3.3 |
+| `requestId` e MDC | T1.3, T3.1 |
+| Auditoria de status | T2.5, T4.1 |
+| Cache limitado | T3.2 |
+| Pools pequenos e nomeados | T3.3 |
+
+## Registro de implementação
+(preenchido por /implementar: data, tarefa, resumo, commit)
+
+- **2026-12-04, T0.1:** `parking_auth_app` (dono do `autenticador`) e `parking_provisioner` (`CREATEDB CREATEROLE`) criados por scripts `.sh` de inicialização; senhas no `.env` com *fail fast* (`${VAR:?}`); bancos `tenant_demo_*` removidos. Desvios: script do `postgres-auth` em `.sh` (e não `.sql`) para ler a senha de variável de ambiente; `*.sh` forçado para LF no `.gitattributes`; o comando "Verificar" ganhou `-d postgres`. Commit: `53cbac7`.
+- **2026-12-04, T0.2:** perfil `dev` ativado pelo `spring-boot-maven-plugin` (o `.jar` sobe sem perfil); o `application-dev.yaml` importa o `.env` (`optional:file:.env[.properties]`) como fonte única de senhas; a API conecta como `parking_auth_app` (confirmado na `pg_stat_activity`); `org.jetbrains:annotations` removida (não era usada); `ApiApplicationTests` com `@ActiveProfiles("dev")`. Desvio: chaves `TENANT_CREDENTIALS_KEY`/`PLATFORM_KEY` adiadas para T2.1/T2.5. Achado: placeholder sem valor não derruba o boot (o `Binder` o mantém literal, e o Hikari é lazy); decidido resolver na T1.1, com o Flyway conectando no boot. Commit: `a2b1815`.
