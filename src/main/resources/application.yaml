@@ -1,5 +1,7 @@
 spring:
+  # Datasource padrão: servidor do AUTENTICADOR.
+  # As conexões dos tenants NÃO ficam aqui: serão lidas da tabela de tenants do autenticador.
   datasource:
-    url: jdbc:postgresql://localhost:5432/myparking
-    username: postgres
-    password: postgres
+    url: jdbc:postgresql://localhost:5432/autenticador
+    username: auth_admin
+    password: auth_admin
