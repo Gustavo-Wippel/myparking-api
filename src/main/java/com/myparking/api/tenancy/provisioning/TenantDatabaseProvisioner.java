@@ -1,6 +1,8 @@
 package com.myparking.api.tenancy.provisioning;
 
 import com.myparking.api.tenancy.TenantDatabaseNames;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.postgresql.PGConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -9,6 +11,7 @@ import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -40,22 +43,32 @@ public class TenantDatabaseProvisioner {
     /** Máximo de conexões simultâneas do login de cada Empresa (P1). */
     static final int CONNECTION_LIMIT = 10;
 
+    /** As migrations dos bancos das Empresas (T2.3). O Flyway do Spring Boot não lê esta pasta. */
+    static final String TENANT_MIGRATIONS = "classpath:db/migration/tenant";
+
     private final DataSource dataSource;
+    private final ProvisioningProperties properties;
 
     public TenantDatabaseProvisioner(
-            @Qualifier(ProvisionerDataSourceConfig.PROVISIONER_DATA_SOURCE) DataSource dataSource) {
+            @Qualifier(ProvisionerDataSourceConfig.PROVISIONER_DATA_SOURCE) DataSource dataSource,
+            ProvisioningProperties properties) {
         this.dataSource = dataSource;
+        this.properties = properties;
     }
 
     /**
-     * Passos 1 a 4: login, papel, banco e permissões. A senha é a que será guardada (criptografada)
-     * no cadastro da Empresa; se o login já existir, ela é redefinida para esta.
+     * Provisiona o banco da Empresa, do login às tabelas. A senha é a que será guardada
+     * (criptografada) no cadastro da Empresa; se o login já existir, ela é redefinida para esta.
+     *
+     * <p>Recebe o slug, e não os nomes: os nomes são derivados aqui, então o slug gravado na
+     * {@code tenant_metadata} sempre corresponde ao banco em que é gravado.
      */
-    public void provision(TenantDatabaseNames names, String password) {
+    public void provision(String slug, String password) {
+        TenantDatabaseNames names = TenantDatabaseNames.fromSlug(slug);
         String database = names.databaseName();
         String login = names.username();
 
-        // Sem pool: esta conexão é aberta aqui e fechada de verdade no fim do try.
+        // Passos 1 a 4, como parking_provisioner. Sem pool: a conexão é fechada de verdade no fim do try.
         try (Connection connection = dataSource.getConnection()) {
             // CREATE DATABASE não pode rodar dentro de uma transação: cada comando se confirma sozinho.
             connection.setAutoCommit(true);
@@ -67,6 +80,56 @@ public class TenantDatabaseProvisioner {
             verifyNoPublicPrivileges(connection, database);
         } catch (SQLException e) {
             throw new TenantProvisioningException("Falha ao provisionar o banco " + database, e);
+        }
+
+        // Passos 5 e 6, como o login da EMPRESA: as tabelas nascem com ela como dona.
+        migrate(names, password);
+        recordMetadata(names, slug, password);
+    }
+
+    /**
+     * Passo 5: o Flyway, configurado por código (o do Spring Boot só conhece o autenticador), aplica
+     * as migrations conectado como o login da Empresa. Cada banco tem a sua flyway_schema_history:
+     * numa nova tentativa, só o que falta é aplicado.
+     */
+    private void migrate(TenantDatabaseNames names, String password) {
+        try {
+            Flyway.configure()
+                    .dataSource(properties.jdbcUrl(names.databaseName()), names.username(), password)
+                    .locations(TENANT_MIGRATIONS)
+                    .load()
+                    .migrate();
+            log.info("Migrations aplicadas no banco {}", names.databaseName());
+        } catch (FlywayException e) {
+            throw new TenantProvisioningException("Falha nas migrations do banco " + names.databaseName(), e);
+        }
+    }
+
+    /**
+     * Passo 6: grava o slug na tabela de uma linha só. Se a linha já existe com o mesmo slug, é uma
+     * retomada; com outro slug, o banco é de outra Empresa e o provisionamento para.
+     */
+    private void recordMetadata(TenantDatabaseNames names, String slug, String password) {
+        String database = names.databaseName();
+        try (Connection connection = DriverManager.getConnection(
+                properties.jdbcUrl(database), names.username(), password)) {
+            // O slug vai por ?, como valor (T2.3). ON CONFLICT: a 2ª rodada não falha na chave primária.
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO tenant_metadata (tenant_slug) VALUES (?) ON CONFLICT (id) DO NOTHING")) {
+                insert.setString(1, slug);
+                insert.executeUpdate();
+            }
+            String recorded;
+            try (Statement select = connection.createStatement();
+                 ResultSet resultSet = select.executeQuery("SELECT tenant_slug FROM tenant_metadata")) {
+                recorded = resultSet.next() ? resultSet.getString(1) : null;
+            }
+            if (!slug.equals(recorded)) {
+                throw new TenantProvisioningException(
+                        "O banco " + database + " já está registrado para outra Empresa");
+            }
+        } catch (SQLException e) {
+            throw new TenantProvisioningException("Falha ao gravar os metadados no banco " + database, e);
         }
     }
 
