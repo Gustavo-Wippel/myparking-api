@@ -64,10 +64,11 @@
             <artifactId>flyway-database-postgresql</artifactId>
         </dependency>
 
+        <!-- Escopo compile (padrão), e não runtime: o provisionador usa a interface PGConnection
+             para enviar a senha dos logins das Empresas já em hash SCRAM (decisão da T2.4b). -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
         </dependency>
 
     </dependencies>
