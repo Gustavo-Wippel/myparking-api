@@ -31,3 +31,11 @@ spring:
   flyway:
     # Migrations do autenticador; as das Empresas ficarão em db/migration/tenant (rodadas pela API).
     locations: classpath:db/migration/autenticador
+
+logging:
+  structured:
+    format:
+      # Fora do dev, cada linha de log é um JSON no esquema ECS (Elastic Common Schema), lido
+      # sem configuração extra pelas ferramentas de log. O MDC (requestId e, depois, tenant)
+      # vira campo do JSON. No dev, application-dev.yaml volta para o texto legível.
+      console: ecs

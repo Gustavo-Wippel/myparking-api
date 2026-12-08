@@ -11,3 +11,13 @@ spring:
 
   datasource:
     url: jdbc:postgresql://localhost:5432/autenticador
+
+logging:
+  structured:
+    format:
+      # Vazio desliga o JSON: no terminal, texto é mais fácil de ler (D14).
+      console: ""
+  pattern:
+    # Encaixado pelo Boot logo depois do nome da thread em cada linha de texto.
+    # %X{requestId:-} lê o MDC; o ":-" evita imprimir "null" fora de uma requisição.
+    correlation: "[%X{requestId:-}] "
