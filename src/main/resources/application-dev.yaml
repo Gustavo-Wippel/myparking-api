@@ -12,6 +12,12 @@ spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/autenticador
 
+myparking:
+  provisioning:
+    # O postgres-tenants do docker-compose.yml.
+    host: localhost
+    port: 5433
+
 logging:
   structured:
     format:
