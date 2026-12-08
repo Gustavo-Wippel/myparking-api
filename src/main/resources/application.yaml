@@ -32,6 +32,12 @@ spring:
     # Migrations do autenticador; as das Empresas ficarão em db/migration/tenant (rodadas pela API).
     locations: classpath:db/migration/autenticador
 
+myparking:
+  crypto:
+    # Chave AES-256 (Base64 de 32 bytes) das senhas dos bancos das Empresas. Sem valor padrão:
+    # o CredentialCipher valida na inicialização e a API não sobe sem uma chave válida.
+    tenant-credentials-key: ${TENANT_CREDENTIALS_KEY}
+
 logging:
   structured:
     format:
