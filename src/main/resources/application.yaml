@@ -37,6 +37,10 @@ myparking:
     # Chave AES-256 (Base64 de 32 bytes) das senhas dos bancos das Empresas. Sem valor padrão:
     # o CredentialCipher valida na inicialização e a API não sobe sem uma chave válida.
     tenant-credentials-key: ${TENANT_CREDENTIALS_KEY}
+  platform:
+    # Chave provisória de /platform/** (header X-Platform-Key) até o login do Admin da plataforma.
+    # Sem ela, ou com menos de 32 caracteres, a API não sobe.
+    key: ${PLATFORM_KEY}
   provisioning:
     # Servidor das Empresas e o login que cria bancos e logins (ADR 0004). O host e a porta
     # mudam por ambiente (no dev, em application-dev.yaml; fora dele, MYPARKING_PROVISIONING_HOST
