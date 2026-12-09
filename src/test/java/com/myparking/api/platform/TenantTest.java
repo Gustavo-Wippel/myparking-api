@@ -59,9 +59,38 @@ class TenantTest {
         failed.fail("x");
 
         // Nada sai de ACTIVE ou FAILED por estes métodos: ativar de novo trocaria a senha em silêncio.
-        assertThatThrownBy(() -> active.activate(new byte[] {2})).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> active.fail("x")).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> failed.activate(new byte[] {2})).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> active.activate(new byte[] {2})).isInstanceOf(TenantStatusConflictException.class);
+        assertThatThrownBy(() -> active.fail("x")).isInstanceOf(TenantStatusConflictException.class);
+        assertThatThrownBy(() -> failed.activate(new byte[] {2})).isInstanceOf(TenantStatusConflictException.class);
         assertThat(active.getDbPasswordEncrypted()).containsExactly(1);
+    }
+
+    @Test
+    void restartProvisioningTakesAFailedTenantBackToProvisioning() {
+        Tenant tenant = newTenant();
+        tenant.fail("Falha ao provisionar o banco parking_centro (ConnectException)");
+
+        tenant.restartProvisioning();
+
+        assertThat(tenant.getStatus()).isEqualTo(TenantStatus.PROVISIONING);
+        assertThat(tenant.getStatusHistory()).extracting(TenantStatusHistory::getNewStatus)
+                .containsExactly(TenantStatus.PROVISIONING, TenantStatus.FAILED, TenantStatus.PROVISIONING);
+        assertThat(tenant.getStatusHistory()).last()
+                .satisfies(line -> assertThat(line.getPreviousStatus()).isEqualTo(TenantStatus.FAILED));
+    }
+
+    @Test
+    void onlyAFailedTenantCanBeReprocessed() {
+        Tenant provisioning = newTenant();
+        Tenant active = newTenant();
+        active.activate(new byte[] {1});
+
+        assertThatThrownBy(provisioning::restartProvisioning)
+                .isInstanceOf(TenantStatusConflictException.class)
+                .hasMessageContaining("PROVISIONING -> PROVISIONING");
+        assertThatThrownBy(active::restartProvisioning)
+                .isInstanceOfSatisfying(TenantStatusConflictException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("TENANT_STATUS_CONFLICT"));
+        assertThat(active.getStatus()).isEqualTo(TenantStatus.ACTIVE);
     }
 }

@@ -14,16 +14,21 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Cadastra uma Empresa e provisiona o banco dela, de forma síncrona (análise 001, D13).
+ * Cadastra uma Empresa e provisiona o banco dela, de forma síncrona (análise 001, D13); reprocessa
+ * as que falharam e recupera as interrompidas (T2.6).
  *
  * <p><b>Três etapas, duas transações</b> (decisão 1a da T2.5b):
  * <pre>
@@ -87,11 +92,92 @@ public class TenantProvisioningService {
      * casos, e quem chama olha o status). Duplicado: 409 TENANT_ALREADY_EXISTS, sem criar nada.
      */
     public Tenant create(CreateTenantRequest request) {
-        String slug = request.slug();
-
         // Etapa 1: tx1. Grava PROVISIONING e confirma.
         Tenant registered = register(request);
         auditTransition(registered, null, null);
+        return provisionAndRecord(registered);
+    }
+
+    /**
+     * Reprocessa uma Empresa FAILED (T2.6, RF-06): tx1 FAILED → PROVISIONING e, depois, as mesmas
+     * etapas 2 e 3 do cadastro. Os passos do provisionador são idempotentes: reaproveitam o login e
+     * o banco que já existirem, e o login recebe uma senha nova.
+     *
+     * <p>Fora de FAILED: 409 TENANT_STATUS_CONFLICT (a entidade recusa). Dois reprocessamentos
+     * simultâneos: os dois leem FAILED, mas o UPDATE do segundo leva {@code where version = ?} com a
+     * versão antiga, não altera nenhuma linha e falha (travamento otimista, ADR 0006): também 409.
+     */
+    public Tenant reprocess(UUID id) {
+        Tenant restarted;
+        try {
+            restarted = transaction.execute(status -> {
+                Tenant tenant = repository.findById(id).orElseThrow(TenantNotFoundException::new);
+                tenant.restartProvisioning();
+                return tenant;
+            });
+        } catch (OptimisticLockingFailureException e) {
+            throw TenantStatusConflictException.concurrentChange(e);
+        }
+        auditTransition(restarted, TenantStatus.FAILED, null);
+        return provisionAndRecord(restarted);
+    }
+
+    /**
+     * Na inicialização (T2.6, decisão 1c): uma Empresa em PROVISIONING há mais que
+     * {@code stale-after} foi interrompida (a API caiu entre a tx1 e a tx2) e vira FAILED, com o
+     * motivo no histórico. Daí em diante, o reprocessamento normal resolve. Usa só transições que o
+     * ADR 0006 já tem.
+     *
+     * <p>Cada Empresa é marcada na sua própria transação, e só se a {@code version} ainda for a lida:
+     * se outra instância mexeu nela nesse meio-tempo, ela não é mais "nossa" e fica como está.
+     *
+     * @return quantas Empresas foram marcadas como FAILED
+     */
+    public int failInterruptedProvisioning() {
+        Duration staleAfter = provisioning.staleAfter();
+        Instant cutoff = Instant.now().minus(staleAfter);
+        String reason = "Provisionamento interrompido: sem resultado após " + staleAfter.toMinutes()
+                + " minutos (a API foi reiniciada no meio?)";
+
+        int failed = 0;
+        for (Tenant candidate : repository.findByStatusAndUpdatedAtBefore(TenantStatus.PROVISIONING, cutoff)) {
+            UUID id = candidate.getId();
+            Long readVersion = candidate.getVersion();
+            try {
+                Tenant tenant = transaction.execute(status -> {
+                    Tenant current = repository.findById(id).orElseThrow();
+                    if (!Objects.equals(current.getVersion(), readVersion)) {
+                        return null; // alterada depois da consulta: outra operação cuida dela
+                    }
+                    current.fail(reason);
+                    return current;
+                });
+                if (tenant != null) {
+                    auditTransition(tenant, TenantStatus.PROVISIONING, reason);
+                    failed++;
+                }
+            } catch (OptimisticLockingFailureException e) {
+                log.info("Empresa {} alterada durante a recuperação; mantida como está", candidate.getSlug());
+            }
+        }
+        return failed;
+    }
+
+    /**
+     * Etapas 2 e 3, comuns ao cadastro e ao reprocessamento. Recebe a Empresa como a tx1 a deixou
+     * (PROVISIONING) e devolve como terminou: ACTIVE ou FAILED.
+     *
+     * <p><b>Conferência da version na tx2.</b> O provisionamento leva segundos, sem transação. Se
+     * nesse meio-tempo outra operação mexeu na Empresa (a recuperação a marcou FAILED; outro
+     * reprocessamento começou e definiu OUTRA senha no login), gravar este resultado guardaria uma
+     * senha que o banco já não aceita. Então a tx2 só grava se a version ainda for a da tx1; senão,
+     * descarta o resultado e responde 409. O {@code where version = ?} do UPDATE cobre a janela
+     * entre esta leitura e o commit.
+     */
+    private Tenant provisionAndRecord(Tenant attempt) {
+        UUID id = attempt.getId();
+        String slug = attempt.getSlug();
+        Long attemptVersion = attempt.getVersion(); // o Hibernate atualiza o campo no flush da tx1
 
         // Etapa 2: sem transação. A senha só vive em memória até ser criptografada.
         String password = passwordGenerator.generate();
@@ -101,22 +187,33 @@ public class TenantProvisioningService {
         } catch (RuntimeException e) {
             failure = e;
             // Stack trace completo só no log (interno); no histórico, um resumo controlado.
-            log.error("Falha ao provisionar a Empresa {} ({})", slug, registered.getId(), e);
+            log.error("Falha ao provisionar a Empresa {} ({})", slug, id, e);
         }
 
         // Etapa 3: tx2. Relê a Empresa (a da tx1 está "desanexada") e grava o resultado.
         String reason = failure == null ? null : summarize(failure);
         byte[] encryptedPassword = failure == null ? cipher.encrypt(password, slug) : null;
-        UUID id = registered.getId();
-        Tenant finished = transaction.execute(status -> {
-            Tenant tenant = repository.findById(id).orElseThrow();
-            if (encryptedPassword != null) {
-                tenant.activate(encryptedPassword);
-            } else {
-                tenant.fail(reason);
-            }
-            return tenant; // gerenciada: o commit faz o UPDATE (com version) e o INSERT do histórico
-        });
+        Tenant finished;
+        try {
+            finished = transaction.execute(status -> {
+                Tenant tenant = repository.findById(id).orElseThrow();
+                if (!Objects.equals(tenant.getVersion(), attemptVersion)) {
+                    throw TenantStatusConflictException.concurrentChange(null);
+                }
+                if (encryptedPassword != null) {
+                    tenant.activate(encryptedPassword);
+                } else {
+                    tenant.fail(reason);
+                }
+                return tenant; // gerenciada: o commit faz o UPDATE (com version) e o INSERT do histórico
+            });
+        } catch (OptimisticLockingFailureException | TenantStatusConflictException e) {
+            log.warn("Resultado do provisionamento da Empresa {} descartado: ela foi alterada por outra"
+                    + " operação durante o provisionamento", slug);
+            throw e instanceof TenantStatusConflictException conflict
+                    ? conflict
+                    : TenantStatusConflictException.concurrentChange(e);
+        }
         auditTransition(finished, TenantStatus.PROVISIONING, reason);
         return finished;
     }

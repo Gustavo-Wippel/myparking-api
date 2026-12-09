@@ -52,8 +52,7 @@ public class TenantQueryService {
     /** A Empresa com o histórico de status, ou 404. */
     public Tenant get(UUID id) {
         return repository.findWithStatusHistoryById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "TENANT_NOT_FOUND",
-                        "Empresa não encontrada."));
+                .orElseThrow(TenantNotFoundException::new);
     }
 
     /**

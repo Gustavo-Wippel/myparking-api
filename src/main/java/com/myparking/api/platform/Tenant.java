@@ -126,19 +126,32 @@ public class Tenant {
         changeStatus(TenantStatus.ACTIVE, null);
     }
 
-    /** O provisionamento falhou: {@code FAILED}, com o motivo no histórico (ADR 0006). */
+    /**
+     * O provisionamento falhou, ou foi interrompido (a API caiu no meio, T2.6): {@code FAILED},
+     * com o motivo no histórico (ADR 0006).
+     */
     public void fail(String reason) {
         requireStatus(TenantStatus.PROVISIONING, TenantStatus.FAILED);
         changeStatus(TenantStatus.FAILED, reason);
     }
 
     /**
-     * Transições fechadas (ADR 0006): só sai de PROVISIONING para ACTIVE ou FAILED. As demais
-     * transições, com o 409 TENANT_STATUS_CONFLICT, chegam com a suspensão e o reprocessamento.
+     * Reprocessar (T2.6): {@code FAILED → PROVISIONING}, o caminho de volta do diagrama. O
+     * provisionamento roda de novo do início e reaproveita o que já existe (passos idempotentes).
+     */
+    public void restartProvisioning() {
+        requireStatus(TenantStatus.FAILED, TenantStatus.PROVISIONING);
+        changeStatus(TenantStatus.PROVISIONING, null);
+    }
+
+    /**
+     * Transições fechadas (ADR 0006). Fora do diagrama: {@link TenantStatusConflictException},
+     * que não conhece HTTP; o handler global a responde como 409 TENANT_STATUS_CONFLICT.
      */
     private void requireStatus(TenantStatus expected, TenantStatus target) {
         if (status != expected) {
-            throw new IllegalStateException("Transição de status inválida: " + status + " -> " + target);
+            throw new TenantStatusConflictException("Transição de status não permitida: "
+                    + status + " -> " + target + ". Esta operação exige uma Empresa " + expected + ".");
         }
     }
 

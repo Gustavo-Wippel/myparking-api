@@ -3,8 +3,11 @@ package com.myparking.api.tenancy.provisioning;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
+
+import java.time.Duration;
 
 /**
  * Configuração do provisionamento ({@code myparking.provisioning.*}): onde fica o servidor das
@@ -19,6 +22,10 @@ import org.springframework.validation.annotation.Validated;
  * @param adminDatabase banco ao qual o provisionador se conecta para criar os outros
  * @param username      o login com CREATEDB e CREATEROLE (parking_provisioner)
  * @param password      senha desse login (variável PROVISIONER_DB_PASSWORD)
+ * @param staleAfter    há quanto tempo uma Empresa precisa estar em PROVISIONING para ser
+ *                      considerada interrompida na inicialização da API (T2.6). Precisa ser bem
+ *                      maior que o provisionamento mais demorado possível: veja
+ *                      {@link #MIN_STALE_AFTER} e os limites de tempo em {@link #jdbcUrl}.
  */
 @Validated
 @ConfigurationProperties("myparking.provisioning")
@@ -27,7 +34,25 @@ public record ProvisioningProperties(
         @Min(1) @Max(65535) int port,
         @NotBlank String adminDatabase,
         @NotBlank String username,
-        @NotBlank String password) {
+        @NotBlank String password,
+        @NotNull Duration staleAfter) {
+
+    /** Segundos para abrir a conexão TCP com o servidor das Empresas (connectTimeout do driver). */
+    static final int CONNECT_TIMEOUT_SECONDS = 10;
+
+    /**
+     * Segundos esperando a resposta de UM comando (socketTimeout do driver). O padrão do driver é 0,
+     * ou seja, esperar para sempre: um servidor que parou de responder travaria o provisionamento
+     * indefinidamente, e nenhum intervalo de "interrompido" seria seguro.
+     */
+    static final int SOCKET_TIMEOUT_SECONDS = 60;
+
+    /**
+     * Piso do {@code staleAfter}. Um provisionamento normal leva segundos; com os limites acima, um
+     * travado termina em erro em pouco mais de um minuto por comando. Abaixo disso, a API correria o
+     * risco de marcar como interrompido um provisionamento ainda em andamento noutra instância.
+     */
+    static final Duration MIN_STALE_AFTER = Duration.ofMinutes(5);
 
     /**
      * Fail fast sem abrir conexão: o Binder do Spring Boot entrega o texto "${VARIAVEL}" literal
@@ -39,11 +64,22 @@ public record ProvisioningProperties(
         requireResolved("admin-database", adminDatabase);
         requireResolved("username", username);
         requireResolved("password", password);
+        if (staleAfter != null && staleAfter.compareTo(MIN_STALE_AFTER) < 0) {
+            throw new IllegalStateException("myparking.provisioning.stale-after precisa ser de pelo menos "
+                    + MIN_STALE_AFTER.toMinutes() + " minutos");
+        }
     }
 
-    /** URL JDBC de um banco deste servidor. O ApplicationName aparece na pg_stat_activity. */
+    /**
+     * URL JDBC de um banco deste servidor, usada pelo provisionador e pelo Flyway das Empresas. O
+     * ApplicationName aparece na pg_stat_activity; os timeouts limitam quanto um provisionamento
+     * pode durar.
+     */
     public String jdbcUrl(String database) {
-        return "jdbc:postgresql://" + host + ":" + port + "/" + database + "?ApplicationName=myparking-provisioner";
+        return "jdbc:postgresql://" + host + ":" + port + "/" + database
+                + "?ApplicationName=myparking-provisioner"
+                + "&connectTimeout=" + CONNECT_TIMEOUT_SECONDS
+                + "&socketTimeout=" + SOCKET_TIMEOUT_SECONDS;
     }
 
     private static void requireResolved(String property, String value) {

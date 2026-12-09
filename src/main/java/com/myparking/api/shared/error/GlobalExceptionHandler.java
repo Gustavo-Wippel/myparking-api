@@ -101,6 +101,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, body, headers, status, request);
     }
 
+    /** Operação recusada pelo estado atual do recurso (ex.: TENANT_STATUS_CONFLICT): 409. */
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<Object> handleConflict(ConflictException ex, WebRequest request) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        body.setProperty(CODE, ex.getCode());
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.CONFLICT, request);
+    }
+
     /**
      * Qualquer exceção que ninguém previu. O {@code @ExceptionHandler} mais específico sempre vence,
      * então este só pega o que não tem tratamento próprio (nosso ou do Spring).

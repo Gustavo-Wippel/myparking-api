@@ -67,6 +67,16 @@ public class PlatformTenantController {
         return new PagedModel<>(queryService.list(status, pageable).map(TenantResponse::from));
     }
 
+    /**
+     * Reprocessa uma Empresa FAILED (T2.6). 200 com a Empresa como terminou, ACTIVE ou FAILED (o
+     * mesmo critério do cadastro). Fora de FAILED, ou com outra operação em andamento: 409
+     * TENANT_STATUS_CONFLICT; id inexistente: 404.
+     */
+    @PostMapping("/{id}/reprocess")
+    public TenantResponse reprocess(@PathVariable UUID id) {
+        return TenantResponse.from(provisioningService.reprocess(id));
+    }
+
     /** Detalhe com o histórico de status; 404 TENANT_NOT_FOUND se o id não existir. */
     @GetMapping("/{id}")
     public TenantDetailResponse get(@PathVariable UUID id) {
