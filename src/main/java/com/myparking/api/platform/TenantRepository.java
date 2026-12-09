@@ -21,6 +21,13 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID> {
     Optional<Tenant> findBySlug(String slug);
 
     /**
+     * Projeção para o TenantFilter (T3.2): o tipo de retorno é um record, então o Spring Data
+     * busca só as colunas dele (projeção por classe), e não a entidade inteira. Vai ao banco em
+     * toda requisição de Empresa (sem cache, revisão da D10): é uma consulta pelo índice único do slug.
+     */
+    Optional<TenantStatusView> findStatusViewBySlug(String slug);
+
+    /**
      * Uma página das Empresas com o status pedido. Com {@link Pageable}, o Spring Data gera duas
      * consultas: a da página ({@code order by ... offset ? rows fetch first ? rows only}) e um
      * {@code select count(*)} com o mesmo filtro, para o total.

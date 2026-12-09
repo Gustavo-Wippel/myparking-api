@@ -1,5 +1,6 @@
 package com.myparking.api.tenancy;
 
+import com.myparking.api.platform.TenantStatusView;
 import com.myparking.api.shared.error.ApiException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -16,9 +17,10 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Define a Empresa de cada requisição (T3.1, RF-02, RN-01).
+ * Define a Empresa de cada requisição (T3.1 e T3.2; RF-02, RN-01, RN-02, RN-03, RN-09).
  *
  * <pre>
  * RequestIdFilter (requestId) → PlatformKeyFilter (/platform) → TenantFilter → ... → controller
@@ -27,16 +29,19 @@ import java.util.List;
  * <ul>
  *   <li>{@code /platform/**} e {@code /actuator/**} não têm Empresa (RF-07): o filtro nem roda.</li>
  *   <li>Sem Empresa: {@code 400 TENANT_REQUIRED} (ADR 0005).</li>
- *   <li>Valor fora do formato de um slug: {@code 403} genérico, o mesmo de uma Empresa inexistente
- *       (decisão 2a). O valor recebido não vai para o log nem para o MDC.</li>
- *   <li>Válido: grava no {@link TenantContext} e no MDC ({@code tenant}), e segue.</li>
+ *   <li>Valor fora do formato de um slug, ou Empresa inexistente: {@code 403} genérico, sem dizer
+ *       qual dos dois (RN-03). Um valor fora do formato não vai para o log nem para o MDC.</li>
+ *   <li>{@code SUSPENDED}: {@code 403 TENANT_SUSPENDED} (RN-02).</li>
+ *   <li>{@code PROVISIONING} ou {@code FAILED}: {@code 503 TENANT_UNAVAILABLE} (P3).</li>
+ *   <li>{@code ACTIVE}: grava no {@link TenantContext} e segue (RN-09: só ACTIVE é atendida).</li>
  * </ul>
+ *
+ * <p>O status é lido no autenticador a cada requisição, sem cache (revisão da D10): suspender vale
+ * na hora, em todas as instâncias.
  *
  * <p><b>Limpeza:</b> o {@link TenantContext} é limpo aqui, no {@code finally}, aconteça o que
  * acontecer (é o que decide o banco, a parte crítica). O MDC fica para o {@code RequestIdFilter}
- * limpar inteiro no fim (decisão 3b): assim a linha de resumo da requisição também mostra a Empresa.
- *
- * <p>A existência e o status da Empresa (403, 403 TENANT_SUSPENDED, 503) chegam na T3.2.
+ * limpar inteiro no fim (decisão 3b da T3.1): assim a linha de resumo também mostra a Empresa.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 20) // depois do RequestIdFilter e do PlatformKeyFilter
@@ -48,11 +53,13 @@ public class TenantFilter extends OncePerRequestFilter {
     static final List<String> EXEMPT_PREFIXES = List.of("/platform", "/actuator");
 
     private final TenantResolver resolver;
+    private final TenantRegistry registry;
     private final HandlerExceptionResolver exceptionResolver;
 
-    public TenantFilter(TenantResolver resolver,
+    public TenantFilter(TenantResolver resolver, TenantRegistry registry,
                         @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
         this.resolver = resolver;
+        this.registry = registry;
         this.exceptionResolver = exceptionResolver;
     }
 
@@ -76,13 +83,40 @@ public class TenantFilter extends OncePerRequestFilter {
             return;
         }
         if (!TenantDatabaseNames.isValidSlug(slug)) {
-            // Genérico de propósito: igual ao de uma Empresa que não existe (ADR 0005).
-            reject(request, response, new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Acesso negado."));
+            reject(request, response, accessDenied());
             return;
+        }
+        // Formato validado: pode ir para o log. Daqui em diante, até as recusas mostram a Empresa.
+        MDC.put(MDC_KEY, slug);
+
+        Optional<TenantStatusView> tenant;
+        try {
+            tenant = registry.find(slug);
+        } catch (RuntimeException e) {
+            // Autenticador fora do ar, por exemplo. Um filtro roda antes do Spring MVC: sem este
+            // desvio, o erro sairia no formato padrão do Tomcat, sem requestId (lição da T2.5a).
+            reject(request, response, e);
+            return;
+        }
+        if (tenant.isEmpty()) {
+            reject(request, response, accessDenied()); // igual ao formato inválido (RN-03)
+            return;
+        }
+        switch (tenant.get().status()) {
+            case ACTIVE -> { } // segue abaixo
+            case SUSPENDED -> {
+                reject(request, response, new ApiException(HttpStatus.FORBIDDEN, "TENANT_SUSPENDED",
+                        "Esta Empresa está suspensa."));
+                return;
+            }
+            case PROVISIONING, FAILED -> {
+                reject(request, response, new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "TENANT_UNAVAILABLE",
+                        "Esta Empresa está indisponível no momento."));
+                return;
+            }
         }
 
         TenantContext.set(slug);
-        MDC.put(MDC_KEY, slug); // só depois de validado: o valor vai para todas as linhas de log
         try {
             chain.doFilter(request, response);
         } finally {
@@ -90,11 +124,21 @@ public class TenantFilter extends OncePerRequestFilter {
         }
     }
 
-    /** Desvia para o tratamento de erros do Spring MVC (formato padrão, com requestId). A cadeia para. */
-    private void reject(HttpServletRequest request, HttpServletResponse response, ApiException exception)
+    /** O 403 genérico: o mesmo para "fora do formato" e "não existe" (ADR 0005). */
+    private static ApiException accessDenied() {
+        return new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Acesso negado.");
+    }
+
+    /**
+     * Desvia para o tratamento de erros do Spring MVC (formato padrão, com requestId e log). A cadeia
+     * para. Uma ApiException vira a resposta dela; qualquer outra exceção vira 500 INTERNAL_ERROR.
+     */
+    private void reject(HttpServletRequest request, HttpServletResponse response, Exception exception)
             throws IOException {
         if (exceptionResolver.resolveException(request, response, null, exception) == null) {
-            response.sendError(exception.getStatusCode().value());
+            response.sendError(exception instanceof ApiException api
+                    ? api.getStatusCode().value()
+                    : HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
         }
     }
 

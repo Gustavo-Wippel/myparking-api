@@ -113,7 +113,7 @@ Ao final do ciclo, o Gustavo deve saber explicar e demonstrar:
   - As senhas das **Empresas** ficam criptografadas com AES-GCM; a chave, a senha do provisionador e a chave da plataforma ficam em variáveis de ambiente. Nenhuma senha aparece em log.
   - Os endpoints da plataforma exigem a chave provisória `X-Platform-Key` (D12).
   - Nomes usados em comandos SQL que não aceitam parâmetros (`CREATE DATABASE`, `CREATE ROLE`) são validados por `^parking_[a-z0-9_]{1,50}$` antes da execução ([0003](../decisoes/0003-identificacao-da-empresa-e-nome-do-banco.md)).
-  - O cache de **Empresas** tem tamanho máximo e nunca guarda slugs inexistentes, para não ser usado num ataque de negação de serviço (DoS).
+  - ~~O cache de **Empresas** tem tamanho máximo e nunca guarda slugs inexistentes~~ (sem cache desde a T3.2, ver D10). Um slug fora do formato é recusado antes de qualquer consulta.
 - **Logs e observabilidade:**
   - Toda linha de log de uma requisição traz a **Empresa** e o `requestId` (D14).
   - O `requestId` vem do header `X-Request-ID` quando ele é recebido e é válido; caso contrário, é gerado um UUID. Ele volta no header da resposta e no corpo dos erros.
@@ -122,7 +122,7 @@ Ao final do ciclo, o Gustavo deve saber explicar e demonstrar:
   - O pool de cada **Empresa** tem um nome próprio, para as métricas do HikariCP serem identificáveis.
 - **Desempenho:**
   - Cada **Empresa** tem um pool pequeno, criado sob demanda, que fecha as conexões ociosas. O PostgreSQL aceita 100 conexões por servidor por padrão (`max_connections`), e esse total é dividido entre todas as **Empresas**.
-  - A situação de cada **Empresa** fica num cache Caffeine de 1 minuto, limitado (ex.: 1.000 entradas) e limpo na hora da suspensão (D10).
+  - ~~A situação de cada **Empresa** fica num cache Caffeine de 1 minuto~~: consultada no autenticador a cada requisição desde a T3.2 (D10 revista).
 
 ## 6. Conceitos
 
@@ -213,6 +213,7 @@ As decisões que atendem aos critérios de ADR (difíceis de reverter, surpreend
 
 - **Escolha do Gustavo:** B, sob demanda e em cache; o pool é fechado e removido na suspensão.
 - Sem ADR: é fácil de reverter.
+- **Revisto na T3.2 (2026-12-09):** o Gustavo trocou para **A**, sem cache: "não faz sentido agora". A consulta é uma só, pelo índice único do slug, buscando só id, slug e status; a suspensão vale na hora em todas as instâncias. Se a medição um dia mostrar gargalo no autenticador, o cache entra no `TenantRegistry`, sem mudar quem o usa.
 
 ### D7: Qual ferramenta de migrations usar?
 | Opção | Prós | Contras |
@@ -232,6 +233,7 @@ As decisões que atendem aos critérios de ADR (difíceis de reverter, surpreend
 
 - **Escolha do Gustavo:** A, na inicialização, com a falha isolada por **Empresa**. A opção C (um endpoint de migrations) fica registrada como evolução futura.
 - Sem ADR: é fácil de reverter.
+- **Revisto na T3.2 (2026-12-09):** o Gustavo trocou para **A**, sem cache: "não faz sentido agora". A consulta é uma só, pelo índice único do slug, buscando só id, slug e status; a suspensão vale na hora em todas as instâncias. Se a medição um dia mostrar gargalo no autenticador, o cache entra no `TenantRegistry`, sem mudar quem o usa.
 
 ### D9: Como guardar as credenciais e com quais usuários acessar os bancos?
 - **Escolha do Gustavo:** usuário por **Empresa** com a senha criptografada (AES-GCM); provisionador dedicado sem superusuário; `REVOKE CONNECT FROM PUBLIC`; `parking_auth_app` no autenticador.
@@ -245,6 +247,7 @@ As decisões que atendem aos critérios de ADR (difíceis de reverter, surpreend
 
 - **Escolha do Gustavo:** B, com Caffeine: expiração de 1 minuto, tamanho máximo, sem guardar slugs inexistentes e limpo na hora da suspensão.
 - Sem ADR: é fácil de reverter.
+- **Revisto na T3.2 (2026-12-09):** o Gustavo trocou para **A**, sem cache: "não faz sentido agora". A consulta é uma só, pelo índice único do slug, buscando só id, slug e status; a suspensão vale na hora em todas as instâncias. Se a medição um dia mostrar gargalo no autenticador, o cache entra no `TenantRegistry`, sem mudar quem o usa.
 
 ### D11: Que resposta dar quando a **Empresa** não pode ser atendida?
 - **Escolha do Gustavo:** `ProblemDetail` em toda a API, com `400 TENANT_REQUIRED`, `403` genérico para **Empresa** inexistente, `403 TENANT_SUSPENDED`, `503 TENANT_UNAVAILABLE` e `409` para conflitos de status. "Indisponível" é um estado só em memória.
@@ -278,6 +281,7 @@ As decisões que atendem aos critérios de ADR (difíceis de reverter, surpreend
 
 - **Escolha do Gustavo:** A. O `requestId` vem do header `X-Request-ID` quando ele é recebido.
 - Sem ADR: é fácil de reverter.
+- **Revisto na T3.2 (2026-12-09):** o Gustavo trocou para **A**, sem cache: "não faz sentido agora". A consulta é uma só, pelo índice único do slug, buscando só id, slug e status; a suspensão vale na hora em todas as instâncias. Se a medição um dia mostrar gargalo no autenticador, o cache entra no `TenantRegistry`, sem mudar quem o usa.
 
 ### D15: Como provar o isolamento (objetivo de aprendizado 5)?
 | Opção | Prós | Contras |

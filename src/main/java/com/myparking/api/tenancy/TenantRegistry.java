@@ -1,0 +1,28 @@
+package com.myparking.api.tenancy;
+
+import com.myparking.api.platform.TenantRepository;
+import com.myparking.api.platform.TenantStatusView;
+import org.springframework.stereotype.Component;
+
+import java.util.Optional;
+
+/**
+ * Onde o roteamento consulta uma Empresa no autenticador (T3.2). Hoje, uma consulta por
+ * requisição, SEM cache (revisão da D10 da análise): a mudança de status vale na hora, em todas as
+ * instâncias. Se um dia a medição mostrar que o autenticador virou gargalo, o cache entra AQUI, sem
+ * mudar quem usa.
+ */
+@Component
+public class TenantRegistry {
+
+    private final TenantRepository repository;
+
+    public TenantRegistry(TenantRepository repository) {
+        this.repository = repository;
+    }
+
+    /** O id, o slug e o status da Empresa; vazio se ela não existe. */
+    public Optional<TenantStatusView> find(String slug) {
+        return repository.findStatusViewBySlug(slug);
+    }
+}
