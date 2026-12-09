@@ -93,7 +93,7 @@ public class Tenant {
      * Sem REMOVE: histórico não se apaga.
      */
     @OneToMany(mappedBy = "tenant", cascade = {CascadeType.PERSIST, CascadeType.MERGE})
-    @OrderBy("changedAt")
+    @OrderBy("changedAt, id") // id (UUID v7, cresce com o tempo) desempata duas mudanças no mesmo instante
     private List<TenantStatusHistory> statusHistory = new ArrayList<>();
 
     /** Exigido pelo JPA (o Hibernate instancia via reflexão ao ler do banco). Não use. */

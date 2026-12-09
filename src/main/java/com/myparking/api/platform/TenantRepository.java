@@ -5,8 +5,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,7 +33,4 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID> {
      */
     @EntityGraph(attributePaths = "statusHistory")
     Optional<Tenant> findWithStatusHistoryById(UUID id);
-
-    /** Empresas num status desde antes de um instante (T2.6: PROVISIONING interrompido). */
-    List<Tenant> findByStatusAndUpdatedAtBefore(TenantStatus status, Instant cutoff);
 }

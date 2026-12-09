@@ -4,6 +4,7 @@
 - **Data:** 2026-12-03
 - **Decidido por:** Gustavo
 - **Análise de origem:** [001](../analises/001-multi-tenant.md)
+- **Complementado por:** [0007](0007-empresa-presa-em-provisionamento.md) (Empresa presa em `PROVISIONING`)
 
 ## Contexto e problema
 Uma **Empresa** passa por provisionamento, pode falhar, ser suspensa e ser reativada. Era preciso definir quais transições de status são permitidas, como evitar que duas alterações simultâneas se sobrescrevam e como tratar falhas técnicas temporárias. Durante a análise, foi proposto permitir suspender uma **Empresa** ainda em provisionamento (para o caso de ter sido criada por engano).

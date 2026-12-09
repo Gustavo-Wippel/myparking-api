@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -94,73 +95,69 @@ public class TenantProvisioningService {
     public Tenant create(CreateTenantRequest request) {
         // Etapa 1: tx1. Grava PROVISIONING e confirma.
         Tenant registered = register(request);
-        auditTransition(registered, null, null);
+        auditTransition(registered, null, TenantStatus.PROVISIONING, null);
         return provisionAndRecord(registered);
     }
 
     /**
-     * Reprocessa uma Empresa FAILED (T2.6, RF-06): tx1 FAILED → PROVISIONING e, depois, as mesmas
-     * etapas 2 e 3 do cadastro. Os passos do provisionador são idempotentes: reaproveitam o login e
-     * o banco que já existirem, e o login recebe uma senha nova.
+     * Reprocessa uma Empresa (T2.6, RF-06) e devolve como terminou: ACTIVE ou FAILED. Aceita:
+     * <ul>
+     *   <li>FAILED: tx1 FAILED → PROVISIONING;</li>
+     *   <li>PROVISIONING parada há mais que {@code stale-after} (a API caiu entre a tx1 e a tx2 de
+     *       uma tentativa anterior): tx1 PROVISIONING → FAILED ("interrompido") → PROVISIONING. Duas
+     *       linhas de histórico, só com transições do ADR 0006 (decisão A, revisão da T2.6).</li>
+     * </ul>
+     * Depois, as mesmas etapas 2 e 3 do cadastro. Os passos do provisionador são idempotentes:
+     * reaproveitam o login e o banco que já existirem, e o login recebe uma senha nova.
      *
-     * <p>Fora de FAILED: 409 TENANT_STATUS_CONFLICT (a entidade recusa). Dois reprocessamentos
-     * simultâneos: os dois leem FAILED, mas o UPDATE do segundo leva {@code where version = ?} com a
-     * versão antiga, não altera nenhuma linha e falha (travamento otimista, ADR 0006): também 409.
+     * <p>409 TENANT_STATUS_CONFLICT: ACTIVE ou SUSPENDED (a entidade recusa); PROVISIONING recente
+     * (pode estar em andamento); ou dois reprocessamentos simultâneos (os dois leem a mesma version,
+     * e o {@code where version = ?} do UPDATE do segundo não acha a linha: travamento otimista).
      */
     public Tenant reprocess(UUID id) {
-        Tenant restarted;
+        Duration staleAfter = provisioning.staleAfter();
+        Restart restart;
         try {
-            restarted = transaction.execute(status -> {
+            restart = transaction.execute(status -> {
                 Tenant tenant = repository.findById(id).orElseThrow(TenantNotFoundException::new);
+                String interruptedReason = null;
+                if (tenant.getStatus() == TenantStatus.PROVISIONING) {
+                    interruptedReason = requireInterrupted(tenant, staleAfter);
+                    tenant.fail(interruptedReason);
+                }
                 tenant.restartProvisioning();
-                return tenant;
+                return new Restart(tenant, interruptedReason);
             });
         } catch (OptimisticLockingFailureException e) {
             throw TenantStatusConflictException.concurrentChange(e);
         }
-        auditTransition(restarted, TenantStatus.FAILED, null);
+        Tenant restarted = restart.tenant();
+        if (restart.interruptedReason() != null) {
+            auditTransition(restarted, TenantStatus.PROVISIONING, TenantStatus.FAILED, restart.interruptedReason());
+        }
+        auditTransition(restarted, TenantStatus.FAILED, TenantStatus.PROVISIONING, null);
         return provisionAndRecord(restarted);
     }
 
-    /**
-     * Na inicialização (T2.6, decisão 1c): uma Empresa em PROVISIONING há mais que
-     * {@code stale-after} foi interrompida (a API caiu entre a tx1 e a tx2) e vira FAILED, com o
-     * motivo no histórico. Daí em diante, o reprocessamento normal resolve. Usa só transições que o
-     * ADR 0006 já tem.
-     *
-     * <p>Cada Empresa é marcada na sua própria transação, e só se a {@code version} ainda for a lida:
-     * se outra instância mexeu nela nesse meio-tempo, ela não é mais "nossa" e fica como está.
-     *
-     * @return quantas Empresas foram marcadas como FAILED
-     */
-    public int failInterruptedProvisioning() {
-        Duration staleAfter = provisioning.staleAfter();
-        Instant cutoff = Instant.now().minus(staleAfter);
-        String reason = "Provisionamento interrompido: sem resultado após " + staleAfter.toMinutes()
-                + " minutos (a API foi reiniciada no meio?)";
+    /** O resultado da tx1 do reprocessamento: a Empresa e, se ela estava parada, o motivo gravado. */
+    private record Restart(Tenant tenant, String interruptedReason) {
+    }
 
-        int failed = 0;
-        for (Tenant candidate : repository.findByStatusAndUpdatedAtBefore(TenantStatus.PROVISIONING, cutoff)) {
-            UUID id = candidate.getId();
-            Long readVersion = candidate.getVersion();
-            try {
-                Tenant tenant = transaction.execute(status -> {
-                    Tenant current = repository.findById(id).orElseThrow();
-                    if (!Objects.equals(current.getVersion(), readVersion)) {
-                        return null; // alterada depois da consulta: outra operação cuida dela
-                    }
-                    current.fail(reason);
-                    return current;
-                });
-                if (tenant != null) {
-                    auditTransition(tenant, TenantStatus.PROVISIONING, reason);
-                    failed++;
-                }
-            } catch (OptimisticLockingFailureException e) {
-                log.info("Empresa {} alterada durante a recuperação; mantida como está", candidate.getSlug());
-            }
+    /**
+     * Uma PROVISIONING só é dada como interrompida depois de {@code stale-after} sem mudança. Antes
+     * disso, ela pode estar sendo provisionada agora (nesta ou noutra instância), e reprocessar
+     * criaria duas tentativas com senhas diferentes. Os timeouts da conexão do provisionador
+     * garantem que nenhuma tentativa dure tanto (ProvisioningProperties).
+     */
+    private static String requireInterrupted(Tenant tenant, Duration staleAfter) {
+        Instant interruptedAfter = tenant.getUpdatedAt().plus(staleAfter);
+        if (Instant.now().isBefore(interruptedAfter)) {
+            throw new TenantStatusConflictException("O provisionamento desta Empresa começou há menos de "
+                    + staleAfter.toMinutes() + " minutos e pode estar em andamento. Tente de novo a partir de "
+                    + interruptedAfter.truncatedTo(ChronoUnit.SECONDS) + ".");
         }
-        return failed;
+        return "Provisionamento interrompido: sem resultado após " + staleAfter.toMinutes()
+                + " minutos (a API foi reiniciada no meio?)";
     }
 
     /**
@@ -168,7 +165,7 @@ public class TenantProvisioningService {
      * (PROVISIONING) e devolve como terminou: ACTIVE ou FAILED.
      *
      * <p><b>Conferência da version na tx2.</b> O provisionamento leva segundos, sem transação. Se
-     * nesse meio-tempo outra operação mexeu na Empresa (a recuperação a marcou FAILED; outro
+     * nesse meio-tempo outra operação mexeu na Empresa (o admin a deu como interrompida; outro
      * reprocessamento começou e definiu OUTRA senha no login), gravar este resultado guardaria uma
      * senha que o banco já não aceita. Então a tx2 só grava se a version ainda for a da tx1; senão,
      * descarta o resultado e responde 409. O {@code where version = ?} do UPDATE cobre a janela
@@ -214,7 +211,7 @@ public class TenantProvisioningService {
                     ? conflict
                     : TenantStatusConflictException.concurrentChange(e);
         }
-        auditTransition(finished, TenantStatus.PROVISIONING, reason);
+        auditTransition(finished, TenantStatus.PROVISIONING, finished.getStatus(), reason);
         return finished;
     }
 
@@ -277,14 +274,18 @@ public class TenantProvisioningService {
         return reason.length() <= MAX_REASON_LENGTH ? reason : reason.substring(0, MAX_REASON_LENGTH);
     }
 
-    private static void auditTransition(Tenant tenant, TenantStatus from, String reason) {
-        var event = tenant.getStatus() == TenantStatus.FAILED ? audit.atWarn() : audit.atInfo();
+    /**
+     * Uma linha de auditoria por transição. O {@code to} é explícito (e não lido da Empresa): no
+     * reprocessamento de uma PROVISIONING parada, há duas transições na mesma transação.
+     */
+    private static void auditTransition(Tenant tenant, TenantStatus from, TenantStatus to, String reason) {
+        var event = to == TenantStatus.FAILED ? audit.atWarn() : audit.atInfo();
         event.addKeyValue("tenantId", tenant.getId())
                 .addKeyValue("slug", tenant.getSlug())
                 .addKeyValue("from", from)
-                .addKeyValue("to", tenant.getStatus())
+                .addKeyValue("to", to)
                 .addKeyValue("reason", reason)
                 // A mensagem repete o essencial: no formato texto (dev), os campos não aparecem.
-                .log("Empresa {}: {} -> {}", tenant.getSlug(), from == null ? "(nova)" : from, tenant.getStatus());
+                .log("Empresa {}: {} -> {}", tenant.getSlug(), from == null ? "(nova)" : from, to);
     }
 }

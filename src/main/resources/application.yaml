@@ -55,8 +55,8 @@ myparking:
     admin-database: postgres
     username: parking_provisioner
     password: ${PROVISIONER_DB_PASSWORD}
-    # Na inicialização, uma Empresa em PROVISIONING há mais tempo que isto vira FAILED
-    # ("interrompido") e pode ser reprocessada (T2.6). Mínimo: 5 minutos (a API não sobe com menos).
+    # Uma Empresa em PROVISIONING sem mudança há mais tempo que isto é dada como interrompida
+    # e o reprocess a aceita (T2.6). Mínimo: 5 minutos (a API não sobe com menos).
     stale-after: 10m
 
 logging:

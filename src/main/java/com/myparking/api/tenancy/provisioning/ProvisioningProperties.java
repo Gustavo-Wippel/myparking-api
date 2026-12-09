@@ -23,7 +23,7 @@ import java.time.Duration;
  * @param username      o login com CREATEDB e CREATEROLE (parking_provisioner)
  * @param password      senha desse login (variável PROVISIONER_DB_PASSWORD)
  * @param staleAfter    há quanto tempo uma Empresa precisa estar em PROVISIONING para ser
- *                      considerada interrompida na inicialização da API (T2.6). Precisa ser bem
+ *                      considerada interrompida e aceita pelo reprocessamento (T2.6). Precisa ser bem
  *                      maior que o provisionamento mais demorado possível: veja
  *                      {@link #MIN_STALE_AFTER} e os limites de tempo em {@link #jdbcUrl}.
  */
