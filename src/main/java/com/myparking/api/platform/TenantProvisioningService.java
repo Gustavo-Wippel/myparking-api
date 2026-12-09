@@ -58,7 +58,6 @@ public class TenantProvisioningService {
      * Log de auditoria: um logger com nome próprio, para poder ser filtrado, roteado ou retido à
      * parte. Os campos estruturados (addKeyValue) viram campos pesquisáveis no formato ECS.
      */
-    private static final Logger audit = LoggerFactory.getLogger("audit");
 
     /** Constraint → mensagem. Só as de duplicidade viram 409; qualquer outra violação é bug (500). */
     private static final Map<String, String> DUPLICATE_CONSTRAINTS = Map.of(
@@ -95,7 +94,7 @@ public class TenantProvisioningService {
     public Tenant create(CreateTenantRequest request) {
         // Etapa 1: tx1. Grava PROVISIONING e confirma.
         Tenant registered = register(request);
-        auditTransition(registered, null, TenantStatus.PROVISIONING, null);
+        TenantAudit.transition(registered, null, TenantStatus.PROVISIONING, null);
         return provisionAndRecord(registered);
     }
 
@@ -133,9 +132,9 @@ public class TenantProvisioningService {
         }
         Tenant restarted = restart.tenant();
         if (restart.interruptedReason() != null) {
-            auditTransition(restarted, TenantStatus.PROVISIONING, TenantStatus.FAILED, restart.interruptedReason());
+            TenantAudit.transition(restarted, TenantStatus.PROVISIONING, TenantStatus.FAILED, restart.interruptedReason());
         }
-        auditTransition(restarted, TenantStatus.FAILED, TenantStatus.PROVISIONING, null);
+        TenantAudit.transition(restarted, TenantStatus.FAILED, TenantStatus.PROVISIONING, null);
         return provisionAndRecord(restarted);
     }
 
@@ -211,7 +210,7 @@ public class TenantProvisioningService {
                     ? conflict
                     : TenantStatusConflictException.concurrentChange(e);
         }
-        auditTransition(finished, TenantStatus.PROVISIONING, finished.getStatus(), reason);
+        TenantAudit.transition(finished, TenantStatus.PROVISIONING, finished.getStatus(), reason);
         return finished;
     }
 
@@ -272,20 +271,5 @@ public class TenantProvisioningService {
         Throwable root = NestedExceptionUtils.getMostSpecificCause(failure);
         String reason = root == failure ? own : own + " (" + root.getClass().getSimpleName() + ")";
         return reason.length() <= MAX_REASON_LENGTH ? reason : reason.substring(0, MAX_REASON_LENGTH);
-    }
-
-    /**
-     * Uma linha de auditoria por transição. O {@code to} é explícito (e não lido da Empresa): no
-     * reprocessamento de uma PROVISIONING parada, há duas transições na mesma transação.
-     */
-    private static void auditTransition(Tenant tenant, TenantStatus from, TenantStatus to, String reason) {
-        var event = to == TenantStatus.FAILED ? audit.atWarn() : audit.atInfo();
-        event.addKeyValue("tenantId", tenant.getId())
-                .addKeyValue("slug", tenant.getSlug())
-                .addKeyValue("from", from)
-                .addKeyValue("to", to)
-                .addKeyValue("reason", reason)
-                // A mensagem repete o essencial: no formato texto (dev), os campos não aparecem.
-                .log("Empresa {}: {} -> {}", tenant.getSlug(), from == null ? "(nova)" : from, to);
     }
 }

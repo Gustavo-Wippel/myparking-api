@@ -17,9 +17,11 @@ import org.hibernate.annotations.UuidGenerator;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Empresa contratante (glossário: "Empresa"; no código, tenant).
@@ -121,7 +123,7 @@ public class Tenant {
      * existe numa Empresa provisionada: preenchida significa "o banco aceita esta senha".
      */
     public void activate(byte[] encryptedDbPassword) {
-        requireStatus(TenantStatus.PROVISIONING, TenantStatus.ACTIVE);
+        requireStatus(TenantStatus.ACTIVE, TenantStatus.PROVISIONING);
         this.dbPasswordEncrypted = encryptedDbPassword;
         changeStatus(TenantStatus.ACTIVE, null);
     }
@@ -131,7 +133,7 @@ public class Tenant {
      * com o motivo no histórico (ADR 0006).
      */
     public void fail(String reason) {
-        requireStatus(TenantStatus.PROVISIONING, TenantStatus.FAILED);
+        requireStatus(TenantStatus.FAILED, TenantStatus.PROVISIONING);
         changeStatus(TenantStatus.FAILED, reason);
     }
 
@@ -140,16 +142,45 @@ public class Tenant {
      * provisionamento roda de novo do início e reaproveita o que já existe (passos idempotentes).
      */
     public void restartProvisioning() {
-        requireStatus(TenantStatus.FAILED, TenantStatus.PROVISIONING);
+        requireStatus(TenantStatus.PROVISIONING, TenantStatus.FAILED);
         changeStatus(TenantStatus.PROVISIONING, null);
+    }
+
+    /**
+     * Suspender (T4.1, RF-06): a Empresa para de ser atendida, e os dados dela ficam guardados no
+     * banco (RN-02). De {@code ACTIVE}, ou de {@code FAILED} para desistir de uma Empresa cujo
+     * provisionamento falhou (ADR 0006). O motivo é obrigatório (RN-13): o DTO já recusa com 400,
+     * e esta é a última barreira, caso outro caminho chame este método.
+     */
+    public void suspend(String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Toda suspensão exige um motivo (RN-13)");
+        }
+        requireStatus(TenantStatus.SUSPENDED, TenantStatus.ACTIVE, TenantStatus.FAILED);
+        changeStatus(TenantStatus.SUSPENDED, reason);
+    }
+
+    /**
+     * Reativar (T4.1): volta a ser atendida, com os mesmos dados de antes (RN-07). Só uma Empresa
+     * que JÁ FUNCIONOU pode voltar (decisão a da T4.1, complemento do ADR 0006): uma que foi
+     * suspensa depois de falhar nunca teve banco pronto, e suspendê-la foi desistir dela.
+     */
+    public void reactivate(String reason) {
+        requireStatus(TenantStatus.ACTIVE, TenantStatus.SUSPENDED);
+        if (dbPasswordEncrypted == null) {
+            throw new TenantStatusConflictException("Esta Empresa nunca foi provisionada (foi suspensa "
+                    + "depois de falhar) e não pode ser reativada.");
+        }
+        changeStatus(TenantStatus.ACTIVE, reason);
     }
 
     /**
      * Transições fechadas (ADR 0006). Fora do diagrama: {@link TenantStatusConflictException},
      * que não conhece HTTP; o handler global a responde como 409 TENANT_STATUS_CONFLICT.
      */
-    private void requireStatus(TenantStatus expected, TenantStatus target) {
-        if (status != expected) {
+    private void requireStatus(TenantStatus target, TenantStatus... allowed) {
+        if (!Arrays.asList(allowed).contains(status)) {
+            String expected = Arrays.stream(allowed).map(Enum::name).collect(Collectors.joining(" ou "));
             throw new TenantStatusConflictException("Transição de status não permitida: "
                     + status + " -> " + target + ". Esta operação exige uma Empresa " + expected + ".");
         }

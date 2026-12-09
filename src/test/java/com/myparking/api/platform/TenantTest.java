@@ -93,4 +93,66 @@ class TenantTest {
                         ex -> assertThat(ex.getCode()).isEqualTo("TENANT_STATUS_CONFLICT"));
         assertThat(active.getStatus()).isEqualTo(TenantStatus.ACTIVE);
     }
+
+    @Test
+    void suspendAndReactivateKeepTheSamePasswordAndRecordTheHistory() {
+        Tenant tenant = newTenant();
+        tenant.activate(new byte[] {7});
+
+        tenant.suspend("Fatura em atraso");
+        assertThat(tenant.getStatus()).isEqualTo(TenantStatus.SUSPENDED);
+        tenant.reactivate(null);
+
+        assertThat(tenant.getStatus()).isEqualTo(TenantStatus.ACTIVE);
+        assertThat(tenant.getDbPasswordEncrypted()).as("o mesmo banco, a mesma senha (RN-07)").containsExactly(7);
+        assertThat(tenant.getStatusHistory()).extracting(TenantStatusHistory::getNewStatus)
+                .containsExactly(TenantStatus.PROVISIONING, TenantStatus.ACTIVE, TenantStatus.SUSPENDED, TenantStatus.ACTIVE);
+        assertThat(tenant.getStatusHistory().get(2).getReason()).isEqualTo("Fatura em atraso");
+    }
+
+    @Test
+    void everySuspensionNeedsAReason() {
+        Tenant tenant = newTenant();
+        tenant.activate(new byte[] {1});
+
+        assertThatThrownBy(() -> tenant.suspend("  ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> tenant.suspend(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(tenant.getStatus()).isEqualTo(TenantStatus.ACTIVE);
+    }
+
+    @Test
+    void onlyActiveOrFailedCanBeSuspended() {
+        Tenant provisioning = newTenant();
+        Tenant suspended = newTenant();
+        suspended.activate(new byte[] {1});
+        suspended.suspend("x");
+
+        assertThatThrownBy(() -> provisioning.suspend("criada por engano"))
+                .isInstanceOf(TenantStatusConflictException.class)
+                .hasMessageContaining("PROVISIONING -> SUSPENDED")
+                .hasMessageContaining("exige uma Empresa ACTIVE ou FAILED");
+        assertThatThrownBy(() -> suspended.suspend("de novo")).isInstanceOf(TenantStatusConflictException.class);
+    }
+
+    @Test
+    void onlyASuspendedTenantCanBeReactivated() {
+        Tenant active = newTenant();
+        active.activate(new byte[] {1});
+
+        assertThatThrownBy(() -> active.reactivate(null))
+                .isInstanceOf(TenantStatusConflictException.class)
+                .hasMessageContaining("ACTIVE -> ACTIVE");
+    }
+
+    @Test
+    void aTenantSuspendedAfterFailingWasGivenUpAndCannotBeReactivated() {
+        Tenant tenant = newTenant();
+        tenant.fail("Falha ao provisionar");
+        tenant.suspend("Desistimos desta Empresa");
+
+        assertThatThrownBy(() -> tenant.reactivate(null))
+                .isInstanceOf(TenantStatusConflictException.class)
+                .hasMessageContaining("nunca foi provisionada");
+        assertThat(tenant.getStatus()).isEqualTo(TenantStatus.SUSPENDED);
+    }
 }

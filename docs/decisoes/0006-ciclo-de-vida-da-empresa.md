@@ -32,6 +32,7 @@ PROVISIONING ──► ACTIVE ◄──► SUSPENDED
 
 - Só uma **Empresa** `ACTIVE` atende requisições. Qualquer transição fora do diagrama responde `409`.
 - `FAILED → SUSPENDED` existe para desistir de uma **Empresa** cujo provisionamento falhou.
+  - **Complementado na T4.1 (2026-12-09):** desistir é definitivo. Uma **Empresa** que chegou a `SUSPENDED` vinda de `FAILED` nunca teve banco pronto e **não pode ser reativada** (`409`). Só volta a `ACTIVE` quem já foi provisionada (tem a senha do banco). O slug e o CNPJ dela ficam reservados até existir a exclusão definitiva.
 - **Travamento otimista** (`@Version`) em toda mudança de status.
 - **Histórico de status** (`tenant_status_history`): status anterior, novo, data e motivo. O motivo é obrigatório na suspensão. Quem fez a mudança será registrado a partir do ciclo de autenticação.
 - **"Indisponível"** (migração falhou, banco fora do ar) é um estado **só em memória** da instância. A **Empresa** continua `ACTIVE` no cadastro, e a API tenta de novo na próxima inicialização.

@@ -212,6 +212,7 @@ As decisões que atendem aos critérios de ADR (difíceis de reverter, surpreend
 | B) Sob demanda, no primeiro acesso, com cache | Só abre o que é usado; **Empresas** novas funcionam sem reiniciar | O primeiro acesso de cada **Empresa** é mais lento; exige cuidado com concorrência |
 
 - **Escolha do Gustavo:** B, sob demanda e em cache; o pool é fechado e removido na suspensão.
+- **Revisto na T4.1 (2026-12-09):** o pool **não** é fechado na suspensão. Desde a T3.2 o filtro consulta o status a cada requisição e barra a **Empresa** suspensa na hora; o pool fica sem uso e o Hikari fecha as conexões paradas em 2 minutos (mínimo 0).
 - Sem ADR: é fácil de reverter.
 
 ### D7: Qual ferramenta de migrations usar?

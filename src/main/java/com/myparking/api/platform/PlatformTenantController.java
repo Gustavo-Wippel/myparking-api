@@ -1,6 +1,8 @@
 package com.myparking.api.platform;
 
 import com.myparking.api.platform.dto.CreateTenantRequest;
+import com.myparking.api.platform.dto.ReactivateTenantRequest;
+import com.myparking.api.platform.dto.SuspendTenantRequest;
 import com.myparking.api.platform.dto.TenantDetailResponse;
 import com.myparking.api.platform.dto.TenantResponse;
 import jakarta.validation.Valid;
@@ -32,11 +34,14 @@ public class PlatformTenantController {
 
     private final TenantProvisioningService provisioningService;
     private final TenantQueryService queryService;
+    private final TenantLifecycleService lifecycleService;
 
     public PlatformTenantController(TenantProvisioningService provisioningService,
-                                    TenantQueryService queryService) {
+                                    TenantQueryService queryService,
+                                    TenantLifecycleService lifecycleService) {
         this.provisioningService = provisioningService;
         this.queryService = queryService;
+        this.lifecycleService = lifecycleService;
     }
 
     /**
@@ -79,6 +84,19 @@ public class PlatformTenantController {
     }
 
     /** Detalhe com o histórico de status; 404 TENANT_NOT_FOUND se o id não existir. */
+    /** Suspende (T4.1): a partir da próxima requisição, a Empresa recebe 403 TENANT_SUSPENDED. */
+    @PostMapping("/{id}/suspend")
+    public TenantResponse suspend(@PathVariable UUID id, @Valid @RequestBody SuspendTenantRequest request) {
+        return TenantResponse.from(lifecycleService.suspend(id, request.reason()));
+    }
+
+    /** Reativa (T4.1): volta a ser atendida, com os mesmos dados. O corpo é opcional. */
+    @PostMapping("/{id}/reactivate")
+    public TenantResponse reactivate(@PathVariable UUID id,
+                                     @Valid @RequestBody(required = false) ReactivateTenantRequest request) {
+        return TenantResponse.from(lifecycleService.reactivate(id, request == null ? null : request.reason()));
+    }
+
     @GetMapping("/{id}")
     public TenantDetailResponse get(@PathVariable UUID id) {
         return TenantDetailResponse.from(queryService.get(id));
