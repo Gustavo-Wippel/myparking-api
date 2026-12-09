@@ -35,6 +35,7 @@ PROVISIONING ──► ACTIVE ◄──► SUSPENDED
 - **Travamento otimista** (`@Version`) em toda mudança de status.
 - **Histórico de status** (`tenant_status_history`): status anterior, novo, data e motivo. O motivo é obrigatório na suspensão. Quem fez a mudança será registrado a partir do ciclo de autenticação.
 - **"Indisponível"** (migração falhou, banco fora do ar) é um estado **só em memória** da instância. A **Empresa** continua `ACTIVE` no cadastro, e a API tenta de novo na próxima inicialização.
+  - **Refinado na T3.3b e na T3.4 (2026-12-09):** marcam a **Empresa** como indisponível a migration que falha na subida e a verificação de integridade (o banco diz ser de outra **Empresa**). O banco fora do ar **não** marca: cada requisição tenta de novo e responde `503` enquanto ele não volta, e a **Empresa** volta sozinha, sem reiniciar.
 
 ### Consequências
 - **Boas:** não há condição de corrida entre o provisionamento e a suspensão; alterações simultâneas são detectadas; há histórico para auditoria; problemas técnicos não viram decisões de negócio.

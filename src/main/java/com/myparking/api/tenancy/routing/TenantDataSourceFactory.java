@@ -68,8 +68,7 @@ public class TenantDataSourceFactory {
 
         HikariConfig config = new HikariConfig();
         config.setPoolName("tenant-" + slug);
-        config.setJdbcUrl("jdbc:postgresql://" + connection.dbHost() + ":" + connection.dbPort() + "/"
-                + connection.dbName() + "?ApplicationName=myparking-tenant");
+        config.setJdbcUrl(connection.jdbcUrl() + "?ApplicationName=myparking-tenant");
         config.setUsername(connection.dbUsername());
         config.setPassword(cipher.decrypt(connection.dbPasswordEncrypted(), slug));
         config.setMaximumPoolSize(MAX_POOL_SIZE);

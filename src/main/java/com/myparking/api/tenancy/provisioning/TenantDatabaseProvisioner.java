@@ -1,6 +1,7 @@
 package com.myparking.api.tenancy.provisioning;
 
 import com.myparking.api.tenancy.TenantDatabaseNames;
+import com.myparking.api.tenancy.migration.TenantMigrator;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.postgresql.PGConnection;
@@ -44,7 +45,7 @@ public class TenantDatabaseProvisioner {
     static final int CONNECTION_LIMIT = 10;
 
     /** As migrations dos bancos das Empresas (T2.3). O Flyway do Spring Boot não lê esta pasta. */
-    static final String TENANT_MIGRATIONS = "classpath:db/migration/tenant";
+    static final String TENANT_MIGRATIONS = TenantMigrator.LOCATION;
 
     private final DataSource dataSource;
     private final ProvisioningProperties properties;

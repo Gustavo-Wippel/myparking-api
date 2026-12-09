@@ -213,7 +213,6 @@ As decisões que atendem aos critérios de ADR (difíceis de reverter, surpreend
 
 - **Escolha do Gustavo:** B, sob demanda e em cache; o pool é fechado e removido na suspensão.
 - Sem ADR: é fácil de reverter.
-- **Revisto na T3.2 (2026-12-09):** o Gustavo trocou para **A**, sem cache: "não faz sentido agora". A consulta é uma só, pelo índice único do slug, buscando só id, slug e status; a suspensão vale na hora em todas as instâncias. Se a medição um dia mostrar gargalo no autenticador, o cache entra no `TenantRegistry`, sem mudar quem o usa.
 
 ### D7: Qual ferramenta de migrations usar?
 | Opção | Prós | Contras |
@@ -233,7 +232,6 @@ As decisões que atendem aos critérios de ADR (difíceis de reverter, surpreend
 
 - **Escolha do Gustavo:** A, na inicialização, com a falha isolada por **Empresa**. A opção C (um endpoint de migrations) fica registrada como evolução futura.
 - Sem ADR: é fácil de reverter.
-- **Revisto na T3.2 (2026-12-09):** o Gustavo trocou para **A**, sem cache: "não faz sentido agora". A consulta é uma só, pelo índice único do slug, buscando só id, slug e status; a suspensão vale na hora em todas as instâncias. Se a medição um dia mostrar gargalo no autenticador, o cache entra no `TenantRegistry`, sem mudar quem o usa.
 
 ### D9: Como guardar as credenciais e com quais usuários acessar os bancos?
 - **Escolha do Gustavo:** usuário por **Empresa** com a senha criptografada (AES-GCM); provisionador dedicado sem superusuário; `REVOKE CONNECT FROM PUBLIC`; `parking_auth_app` no autenticador.
@@ -281,7 +279,6 @@ As decisões que atendem aos critérios de ADR (difíceis de reverter, surpreend
 
 - **Escolha do Gustavo:** A. O `requestId` vem do header `X-Request-ID` quando ele é recebido.
 - Sem ADR: é fácil de reverter.
-- **Revisto na T3.2 (2026-12-09):** o Gustavo trocou para **A**, sem cache: "não faz sentido agora". A consulta é uma só, pelo índice único do slug, buscando só id, slug e status; a suspensão vale na hora em todas as instâncias. Se a medição um dia mostrar gargalo no autenticador, o cache entra no `TenantRegistry`, sem mudar quem o usa.
 
 ### D15: Como provar o isolamento (objetivo de aprendizado 5)?
 | Opção | Prós | Contras |

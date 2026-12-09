@@ -5,6 +5,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,6 +30,9 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID> {
 
     /** Projeção para criar o pool de uma Empresa (T3.3): dados de conexão e a senha cifrada. */
     Optional<TenantConnectionView> findConnectionViewBySlug(String slug);
+
+    /** As Empresas num status, com os dados de conexão, em ordem de slug (migrations na subida, T3.4). */
+    List<TenantConnectionView> findConnectionViewsByStatusOrderBySlug(TenantStatus status);
 
     /**
      * Uma página das Empresas com o status pedido. Com {@link Pageable}, o Spring Data gera duas

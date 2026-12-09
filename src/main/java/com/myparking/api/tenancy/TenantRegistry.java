@@ -2,9 +2,11 @@ package com.myparking.api.tenancy;
 
 import com.myparking.api.platform.TenantConnectionView;
 import com.myparking.api.platform.TenantRepository;
+import com.myparking.api.platform.TenantStatus;
 import com.myparking.api.platform.TenantStatusView;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -30,5 +32,10 @@ public class TenantRegistry {
     /** Os dados de conexão do banco da Empresa (T3.3), para criar o pool dela; vazio se não existe. */
     public Optional<TenantConnectionView> findConnection(String slug) {
         return repository.findConnectionViewBySlug(slug);
+    }
+
+    /** As Empresas ACTIVE com os dados de conexão, em ordem de slug (T3.4: migrations na subida). */
+    public List<TenantConnectionView> findActiveConnections() {
+        return repository.findConnectionViewsByStatusOrderBySlug(TenantStatus.ACTIVE);
     }
 }
