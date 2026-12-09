@@ -40,9 +40,17 @@ public record TenantDatabaseNames(String databaseName, String username) {
         requireSafeIdentifier(username, "login");
     }
 
+    /**
+     * Se o texto tem o formato de um slug (o mesmo do cadastro). O tamanho é conferido antes da
+     * regex, para um valor enorme vindo de um header nem chegar a ela.
+     */
+    public static boolean isValidSlug(String slug) {
+        return slug != null && slug.length() <= MAX_SLUG_LENGTH && SLUG.matcher(slug).matches();
+    }
+
     /** Deriva os nomes a partir de um slug; recusa um slug fora do padrão. */
     public static TenantDatabaseNames fromSlug(String slug) {
-        if (slug == null || slug.length() > MAX_SLUG_LENGTH || !SLUG.matcher(slug).matches()) {
+        if (!isValidSlug(slug)) {
             // O valor recebido NÃO entra na mensagem: pode conter quebras de linha ou SQL.
             throw new IllegalArgumentException("Slug fora do padrão; não é possível derivar os nomes do banco");
         }

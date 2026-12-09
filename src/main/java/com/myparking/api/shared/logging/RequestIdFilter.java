@@ -71,8 +71,10 @@ public class RequestIdFilter extends OncePerRequestFilter {
             int status = failed ? HttpServletResponse.SC_INTERNAL_SERVER_ERROR : response.getStatus();
             log.info("{} {} -> {} ({} ms)", request.getMethod(), request.getRequestURI(), status, durationMs);
             // O Tomcat reaproveita threads: sem esta limpeza, a próxima requisição atendida por esta
-            // thread herdaria o requestId desta.
-            MDC.remove(MDC_KEY);
+            // thread herdaria as anotações desta. clear() e não remove(requestId): este é o primeiro
+            // filtro a entrar e o último a sair, então limpa o MDC INTEIRO, inclusive o "tenant" que o
+            // TenantFilter deixou de propósito para aparecer na linha acima (decisão 3b da T3.1).
+            MDC.clear();
         }
     }
 
