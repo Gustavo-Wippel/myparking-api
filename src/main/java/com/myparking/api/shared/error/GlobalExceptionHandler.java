@@ -4,6 +4,7 @@ import com.myparking.api.shared.logging.RequestIdFilter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -16,7 +17,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Ponto central que transforma QUALQUER exceção de um controller em {@link ProblemDetail}
@@ -62,6 +65,27 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail body = ProblemDetail.forStatusAndDetail(status, "A requisição tem campos inválidos.");
         body.setProperty(CODE, "VALIDATION_ERROR");
         body.setProperty(ERRORS, errors);
+        return handleExceptionInternal(ex, body, headers, status, request);
+    }
+
+    /**
+     * Parâmetro de URL com tipo errado: {@code ?status=XYZ}, um {@code {id}} que não é UUID. Mesmo
+     * formato da validação do corpo; a mensagem cita o nome do parâmetro e, num enum, os valores
+     * aceitos, mas nunca o valor recebido (ele iria para o log como veio).
+     */
+    @Override
+    protected ResponseEntity<Object> handleTypeMismatch(TypeMismatchException ex,
+                                                        HttpHeaders headers,
+                                                        HttpStatusCode status,
+                                                        WebRequest request) {
+        Class<?> type = ex.getRequiredType();
+        String message = type != null && type.isEnum()
+                ? "Valor inválido. Aceitos: " + Arrays.stream(type.getEnumConstants())
+                        .map(String::valueOf).collect(Collectors.joining(", ")) + "."
+                : "Valor inválido.";
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(status, "A requisição tem parâmetros inválidos.");
+        body.setProperty(CODE, "VALIDATION_ERROR");
+        body.setProperty(ERRORS, List.of(new FieldViolation(ex.getPropertyName(), message)));
         return handleExceptionInternal(ex, body, headers, status, request);
     }
 

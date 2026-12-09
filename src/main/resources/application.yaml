@@ -28,6 +28,13 @@ spring:
       # Quem cria e altera tabelas é o Flyway; o Hibernate só confere se as entidades batem com o banco.
       ddl-auto: validate
 
+  data:
+    web:
+      pageable:
+        # Teto do ?size= nas listas paginadas: acima dele, o Spring usa o teto (sem erro).
+        # O padrão do Spring é 2000, alto demais para uma resposta só.
+        max-page-size: 100
+
   flyway:
     # Migrations do autenticador; as das Empresas ficarão em db/migration/tenant (rodadas pela API).
     locations: classpath:db/migration/autenticador

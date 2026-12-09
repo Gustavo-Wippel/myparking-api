@@ -1,16 +1,25 @@
 package com.myparking.api.platform;
 
 import com.myparking.api.platform.dto.CreateTenantRequest;
+import com.myparking.api.platform.dto.TenantDetailResponse;
 import com.myparking.api.platform.dto.TenantResponse;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.UUID;
 
 /**
  * Endpoints da plataforma para as Empresas. Protegidos pela chave da plataforma
@@ -22,9 +31,12 @@ import java.net.URI;
 public class PlatformTenantController {
 
     private final TenantProvisioningService provisioningService;
+    private final TenantQueryService queryService;
 
-    public PlatformTenantController(TenantProvisioningService provisioningService) {
+    public PlatformTenantController(TenantProvisioningService provisioningService,
+                                    TenantQueryService queryService) {
         this.provisioningService = provisioningService;
+        this.queryService = queryService;
     }
 
     /**
@@ -37,5 +49,27 @@ public class PlatformTenantController {
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(tenant.getId()).toUri();
         return ResponseEntity.created(location).body(TenantResponse.from(tenant));
+    }
+
+    /**
+     * Lista paginada: {@code ?page=0&size=20&sort=name,asc&status=FAILED}. O Spring monta o
+     * {@link Pageable} a partir de page, size e sort; sem eles, valem os padrões abaixo. Um
+     * {@code size} acima de {@code spring.data.web.pageable.max-page-size} é reduzido ao teto.
+     *
+     * <p>{@link PagedModel} em vez de {@code Page}: o {@code Page} serializado direto expõe a
+     * estrutura interna do Spring (pageable, sort, first, last...), que pode mudar entre versões.
+     * O PagedModel é o formato estável: {@code content} e {@code page}.
+     */
+    @GetMapping
+    public PagedModel<TenantResponse> list(
+            @RequestParam(required = false) TenantStatus status,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        return new PagedModel<>(queryService.list(status, pageable).map(TenantResponse::from));
+    }
+
+    /** Detalhe com o histórico de status; 404 TENANT_NOT_FOUND se o id não existir. */
+    @GetMapping("/{id}")
+    public TenantDetailResponse get(@PathVariable UUID id) {
+        return TenantDetailResponse.from(queryService.get(id));
     }
 }
