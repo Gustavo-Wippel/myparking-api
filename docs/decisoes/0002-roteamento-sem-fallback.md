@@ -24,6 +24,7 @@ Escolhida: **`AbstractRoutingDataSource` sem fallback**. Sem **Empresa** identif
 O health check, que motivou a proposta do fallback, é resolvido de outra forma:
 - A readiness e a liveness (`/actuator/health`) usam o `DataSource` **fixo do autenticador**, que não passa pelo roteador.
 - A saúde dos bancos das **Empresas** aparece no health só como informação: se o banco de uma **Empresa** cair, a instância continua atendendo as demais e não é tirada do load balancer.
+- **Nota da T5.1 (2026-12-09):** o Gustavo tirou o health check do escopo (é infraestrutura, e o projeto não é implantado). A decisão de não ter fallback continua valendo por si só (nunca servir o banco de "alguma" **Empresa**). Se um dia o health check voltar, ele segue o desenho acima.
 
 ### Consequências
 - **Boas:** um bug que perca a **Empresa** falha de forma alta e clara, em vez de gravar dados no lugar errado. O mecanismo fica concentrado numa classe.

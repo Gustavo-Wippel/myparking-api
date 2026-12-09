@@ -18,6 +18,10 @@ spring:
     hikari:
       # Aparece nos logs e nas métricas; os pools das Empresas serão "tenant-<slug>".
       pool-name: auth
+      # Espera máxima por uma conexão, em milissegundos. O padrão do Hikari é 30 s: com
+      # o autenticador fora do ar, toda requisição ficaria pendurada 30 s (visto na T3.2). 5 s é o
+      # mesmo valor dos pools das Empresas (T3.3).
+      connection-timeout: 5000
 
   jpa:
     # Desliga o "Open Session in View": sem ele, a conexão não fica presa durante a requisição

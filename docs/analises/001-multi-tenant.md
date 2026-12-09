@@ -83,7 +83,7 @@ Ao final do ciclo, o Gustavo deve saber explicar e demonstrar:
 - **RF-05:** O **Admin da plataforma** cadastra uma **Empresa** e o sistema cria o usuário e o banco dela, aplica as migrations e a deixa disponível. As **Empresas** novas são criadas no servidor configurado no `application.yaml`.
 - **RF-06:** O **Admin da plataforma** suspende, reativa e reprocessa **Empresas**.
 - **RF-07:** As rotas da plataforma (gestão de **Empresas**) usam apenas o autenticador e não exigem uma **Empresa**.
-- **RF-08:** Expor um health check (liveness e readiness) para o load balancer, baseado no autenticador. A saúde dos bancos das **Empresas** aparece como informação, sem afetar a readiness.
+- ~~**RF-08:** Expor um health check (liveness e readiness) para o load balancer, baseado no autenticador. A saúde dos bancos das **Empresas** aparece como informação, sem afetar a readiness.~~ **Retirado pelo Gustavo na T5.1 (2026-12-09):** health check é infraestrutura, sem uso num projeto sem implantação.
 - **RF-09:** Registrar o histórico de mudanças de status de cada **Empresa** (status anterior, novo, data e motivo).
 - **RF-10:** No perfil `dev`, criar as **Empresas** de demonstração pelo fluxo de provisionamento ao iniciar a API, só se ainda não existirem.
 

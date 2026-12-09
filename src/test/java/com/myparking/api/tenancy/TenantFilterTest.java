@@ -132,8 +132,8 @@ class TenantFilterTest {
     }
 
     @Test
-    void platformAndActuatorRoutesHaveNoTenant() throws Exception {
-        for (String path : new String[]{"/platform", "/platform/tenants", "/actuator/health"}) {
+    void platformRoutesHaveNoTenant() throws Exception {
+        for (String path : new String[]{"/platform", "/platform/tenants", "/platform/tenants/1/suspend"}) {
             MockFilterChain chain = new MockFilterChain();
 
             filter.doFilter(request(path, null), new MockHttpServletResponse(), chain);
