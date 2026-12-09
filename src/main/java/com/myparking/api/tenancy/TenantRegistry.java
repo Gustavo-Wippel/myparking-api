@@ -1,5 +1,6 @@
 package com.myparking.api.tenancy;
 
+import com.myparking.api.platform.TenantConnectionView;
 import com.myparking.api.platform.TenantRepository;
 import com.myparking.api.platform.TenantStatusView;
 import org.springframework.stereotype.Component;
@@ -24,5 +25,10 @@ public class TenantRegistry {
     /** O id, o slug e o status da Empresa; vazio se ela não existe. */
     public Optional<TenantStatusView> find(String slug) {
         return repository.findStatusViewBySlug(slug);
+    }
+
+    /** Os dados de conexão do banco da Empresa (T3.3), para criar o pool dela; vazio se não existe. */
+    public Optional<TenantConnectionView> findConnection(String slug) {
+        return repository.findConnectionViewBySlug(slug);
     }
 }

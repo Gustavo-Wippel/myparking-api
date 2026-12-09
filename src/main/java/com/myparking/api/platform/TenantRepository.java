@@ -27,6 +27,9 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID> {
      */
     Optional<TenantStatusView> findStatusViewBySlug(String slug);
 
+    /** Projeção para criar o pool de uma Empresa (T3.3): dados de conexão e a senha cifrada. */
+    Optional<TenantConnectionView> findConnectionViewBySlug(String slug);
+
     /**
      * Uma página das Empresas com o status pedido. Com {@link Pageable}, o Spring Data gera duas
      * consultas: a da página ({@code order by ... offset ? rows fetch first ? rows only}) e um
