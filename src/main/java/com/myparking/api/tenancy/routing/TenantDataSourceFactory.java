@@ -1,7 +1,9 @@
 package com.myparking.api.tenancy.routing;
 
 import com.myparking.api.platform.TenantConnectionView;
+import com.myparking.api.tenancy.TenantAvailability;
 import com.myparking.api.tenancy.TenantRegistry;
+import com.myparking.api.tenancy.TenantUnavailableException;
 import com.myparking.api.tenancy.crypto.CredentialCipher;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -9,6 +11,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Duration;
 
 /**
@@ -24,7 +31,8 @@ import java.time.Duration;
  *       30 segundos padrão (lição da T3.2).</li>
  * </ul>
  *
- * <p>A senha é decifrada aqui e entregue só ao Hikari; ela nunca vai para o log.
+ * <p>A senha é decifrada aqui e entregue só ao Hikari; ela nunca vai para o log. Antes de entregar o
+ * pool, confere de quem é o banco ({@link #verifyIntegrity}, T3.3b).
  */
 @Component
 public class TenantDataSourceFactory {
@@ -37,10 +45,13 @@ public class TenantDataSourceFactory {
 
     private final TenantRegistry registry;
     private final CredentialCipher cipher;
+    private final TenantAvailability availability;
 
-    public TenantDataSourceFactory(TenantRegistry registry, CredentialCipher cipher) {
+    public TenantDataSourceFactory(TenantRegistry registry, CredentialCipher cipher,
+                                   TenantAvailability availability) {
         this.registry = registry;
         this.cipher = cipher;
+        this.availability = availability;
     }
 
     /**
@@ -67,8 +78,46 @@ public class TenantDataSourceFactory {
         config.setConnectionTimeout(CONNECTION_TIMEOUT.toMillis());
 
         HikariDataSource pool = new HikariDataSource(config);
-        log.info("Pool {} criado ({}:{}/{}, até {} conexões)", config.getPoolName(), connection.dbHost(),
-                connection.dbPort(), connection.dbName(), MAX_POOL_SIZE);
+        try {
+            verifyIntegrity(pool, slug, connection.dbName());
+        } catch (RuntimeException e) {
+            pool.close(); // devolve a conexão já aberta; o pool não é guardado
+            throw e;
+        }
+        log.info("Pool {} criado e verificado ({}:{}/{}, até {} conexões)", config.getPoolName(),
+                connection.dbHost(), connection.dbPort(), connection.dbName(), MAX_POOL_SIZE);
         return pool;
+    }
+
+    /**
+     * Verificação de integridade (P2): o banco precisa "dizer" que é desta Empresa. Protege contra um
+     * cadastro que aponta para o banco errado (erro manual, restore trocado): sem isto, a Empresa A
+     * receberia os dados da B, o pior incidente possível em multi-tenant.
+     *
+     * <ul>
+     *   <li>Não bateu (ou a linha não existe): ERROR no log, a Empresa fica indisponível nesta
+     *       instância até a próxima inicialização ({@link TenantAvailability}, ADR 0006) e sai 503.</li>
+     *   <li>Falhou a consulta (ex.: o banco caiu no meio): só 503; a próxima requisição tenta de
+     *       novo, porque não se sabe se o banco é o errado.</li>
+     * </ul>
+     */
+    void verifyIntegrity(DataSource pool, String slug, String dbName) {
+        String owner;
+        try (Connection c = pool.getConnection();
+             PreparedStatement statement = c.prepareStatement(
+                     "select tenant_slug from tenant_metadata where id");
+             ResultSet result = statement.executeQuery()) {
+            owner = result.next() ? result.getString(1) : null;
+        } catch (SQLException e) {
+            throw new TenantUnavailableException(e);
+        }
+        if (!slug.equals(owner)) {
+            availability.markUnavailable(slug);
+            log.error("INTEGRIDADE: o cadastro da Empresa {} aponta para o banco {}, que pertence a \"{}\". "
+                    + "Empresa indisponível nesta instância até a próxima inicialização. Corrija o cadastro.",
+                    slug, dbName, owner);
+            throw new TenantUnavailableException(new IllegalStateException(
+                    "Falha na verificação de integridade do banco da Empresa " + slug));
+        }
     }
 }

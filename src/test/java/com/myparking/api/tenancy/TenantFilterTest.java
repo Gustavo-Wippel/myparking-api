@@ -41,7 +41,8 @@ class TenantFilterTest {
         return new ModelAndView();
     };
     private final TenantRegistry registry = mock(TenantRegistry.class); // slug desconhecido: Optional.empty()
-    private final TenantFilter filter = new TenantFilter(new HeaderTenantResolver(), registry, recordingResolver);
+    private final TenantAvailability availability = new TenantAvailability();
+    private final TenantFilter filter = new TenantFilter(new HeaderTenantResolver(), registry, availability, recordingResolver);
 
     @BeforeEach
     void registerTenants() {
@@ -152,7 +153,7 @@ class TenantFilterTest {
 
     @Test
     void outsideTheDevProfileNoRequestHasATenant() throws Exception {
-        TenantFilter closed = new TenantFilter(new NoTenantResolver(), registry, recordingResolver);
+        TenantFilter closed = new TenantFilter(new NoTenantResolver(), registry, availability, recordingResolver);
 
         closed.doFilter(request("/parking/checkin", "demo-a"), new MockHttpServletResponse(), new MockFilterChain());
 
@@ -200,6 +201,17 @@ class TenantFilterTest {
         assertRefused("provisionando", HttpStatus.SERVICE_UNAVAILABLE, "TENANT_UNAVAILABLE");
         resolved.clear();
         assertRefused("falhou", HttpStatus.SERVICE_UNAVAILABLE, "TENANT_UNAVAILABLE");
+    }
+
+    @Test
+    void anActiveTenantMarkedUnavailableInMemoryGetsTenantUnavailable() throws Exception {
+        availability.markUnavailable("demo-a"); // ex.: falhou na verificação de integridade
+
+        assertRefused("demo-a", HttpStatus.SERVICE_UNAVAILABLE, "TENANT_UNAVAILABLE");
+        resolved.clear();
+        MockFilterChain other = new MockFilterChain();
+        filter.doFilter(request("/parking/checkin", "demo-b"), new MockHttpServletResponse(), other);
+        assertThat(other.getRequest()).as("as outras Empresas seguem normais").isNotNull();
     }
 
     @Test

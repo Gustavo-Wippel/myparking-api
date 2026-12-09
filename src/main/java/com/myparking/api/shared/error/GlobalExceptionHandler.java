@@ -109,12 +109,39 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.CONFLICT, request);
     }
 
+    /** Recurso indisponível agora (ex.: TENANT_UNAVAILABLE, banco da Empresa fora do ar): 503. */
+    @ExceptionHandler(UnavailableException.class)
+    public ResponseEntity<Object> handleUnavailable(UnavailableException ex, WebRequest request) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+        body.setProperty(CODE, ex.getCode());
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.SERVICE_UNAVAILABLE, request);
+    }
+
+    private static <T extends Throwable> T findCause(Throwable ex, Class<T> type) {
+        for (Throwable current = ex; current != null; current = current.getCause()) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+        }
+        return null;
+    }
+
     /**
      * Qualquer exceção que ninguém previu. O {@code @ExceptionHandler} mais específico sempre vence,
      * então este só pega o que não tem tratamento próprio (nosso ou do Spring).
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Object> handleUnexpected(Exception ex, WebRequest request) {
+        // Um 503 embrulhado pelo Spring (ex.: CannotCreateTransactionException com a falha do banco
+        // da Empresa dentro). O Spring escolhe o handler pela exceção de FORA, e este, de Exception,
+        // sempre combina com ela; por isso a causa é procurada aqui.
+        UnavailableException unavailable = findCause(ex, UnavailableException.class);
+        if (unavailable != null) {
+            return handleUnavailable(unavailable, request);
+        }
         ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
                 "Erro interno inesperado. Informe o requestId ao suporte.");
         body.setProperty(CODE, "INTERNAL_ERROR");
@@ -159,6 +186,19 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             log.warn("{} {}: {} campos={}", status.value(), code, problem.getDetail(), fields);
             return;
         }
+        if (ex instanceof UnavailableException && ex.getCause() != null) {
+            // Para o cliente, "indisponível"; para quem opera, o motivo (banco recusou, timeout...).
+            log.warn("{} {}: {} causa={}", status.value(), code, problem.getDetail(), rootCause(ex));
+            return;
+        }
         log.warn("{} {}: {}", status.value(), code, problem.getDetail());
+    }
+
+    private static String rootCause(Throwable ex) {
+        Throwable root = ex;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        return root.toString();
     }
 }

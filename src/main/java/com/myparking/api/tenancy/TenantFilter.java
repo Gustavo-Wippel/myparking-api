@@ -33,6 +33,8 @@ import java.util.Optional;
  *       qual dos dois (RN-03). Um valor fora do formato não vai para o log nem para o MDC.</li>
  *   <li>{@code SUSPENDED}: {@code 403 TENANT_SUSPENDED} (RN-02).</li>
  *   <li>{@code PROVISIONING} ou {@code FAILED}: {@code 503 TENANT_UNAVAILABLE} (P3).</li>
+ *   <li>{@code ACTIVE}, mas indisponível nesta instância ({@link TenantAvailability}): {@code 503
+ *       TENANT_UNAVAILABLE}.</li>
  *   <li>{@code ACTIVE}: grava no {@link TenantContext} e segue (RN-09: só ACTIVE é atendida).</li>
  * </ul>
  *
@@ -54,12 +56,14 @@ public class TenantFilter extends OncePerRequestFilter {
 
     private final TenantResolver resolver;
     private final TenantRegistry registry;
+    private final TenantAvailability availability;
     private final HandlerExceptionResolver exceptionResolver;
 
-    public TenantFilter(TenantResolver resolver, TenantRegistry registry,
+    public TenantFilter(TenantResolver resolver, TenantRegistry registry, TenantAvailability availability,
                         @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
         this.resolver = resolver;
         this.registry = registry;
+        this.availability = availability;
         this.exceptionResolver = exceptionResolver;
     }
 
@@ -110,10 +114,15 @@ public class TenantFilter extends OncePerRequestFilter {
                 return;
             }
             case PROVISIONING, FAILED -> {
-                reject(request, response, new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "TENANT_UNAVAILABLE",
-                        "Esta Empresa está indisponível no momento."));
+                reject(request, response, tenantUnavailable());
                 return;
             }
+        }
+        if (!availability.isAvailable(slug)) {
+            // ACTIVE no cadastro, mas esta instância a deu como indisponível (ex.: falhou na
+            // verificação de integridade, T3.3b). Nem chega perto do banco dela (ADR 0006).
+            reject(request, response, tenantUnavailable());
+            return;
         }
 
         TenantContext.set(slug);
@@ -122,6 +131,11 @@ public class TenantFilter extends OncePerRequestFilter {
         } finally {
             TenantContext.clear();
         }
+    }
+
+    private static ApiException tenantUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, TenantUnavailableException.CODE,
+                TenantUnavailableException.MESSAGE);
     }
 
     /** O 403 genérico: o mesmo para "fora do formato" e "não existe" (ADR 0005). */

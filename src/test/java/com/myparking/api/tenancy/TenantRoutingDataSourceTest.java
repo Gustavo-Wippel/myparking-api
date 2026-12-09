@@ -7,6 +7,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -108,10 +110,25 @@ class TenantRoutingDataSourceTest {
                 .thenReturn(pool);
         TenantContext.set("demo-a");
 
-        assertThatThrownBy(router::getConnection).hasMessageContaining("banco fora do ar");
+        assertThatThrownBy(router::getConnection)
+                .isInstanceOf(TenantUnavailableException.class) // 503, com o motivo na causa
+                .hasRootCauseMessage("banco fora do ar");
         assertThat(router.getConnection()).isNotNull();
 
         verify(factory, times(2)).create("demo-a");
+    }
+
+    @Test
+    void aDatabaseThatGoesDownAfterThePoolExistsIsUnavailable() throws Exception {
+        HikariDataSource pool = mock(HikariDataSource.class);
+        SQLException timeout = new SQLTransientConnectionException("tenant-demo-a - Connection is not available");
+        when(pool.getConnection()).thenThrow(timeout);
+        when(factory.create("demo-a")).thenReturn(pool);
+        TenantContext.set("demo-a");
+
+        assertThatThrownBy(router::getConnection)
+                .isInstanceOf(TenantUnavailableException.class)
+                .hasCause(timeout);
     }
 
     private static HikariDataSource poolReturning(Connection connection) throws Exception {

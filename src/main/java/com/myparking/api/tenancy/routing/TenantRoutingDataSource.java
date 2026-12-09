@@ -1,11 +1,14 @@
 package com.myparking.api.tenancy.routing;
 
 import com.myparking.api.tenancy.TenantContext;
+import com.myparking.api.tenancy.TenantUnavailableException;
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -26,7 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p><b>Pools sob demanda (decisão a da T3.3).</b> {@link ConcurrentHashMap#computeIfAbsent} garante
  * que, com várias requisições da mesma Empresa chegando juntas, o pool é criado uma vez só. A criação
  * (que abre uma conexão) roda dentro dele: enquanto isso, só as chaves daquele trecho do mapa esperam.
- * Se a criação falhar, nada é guardado, e a próxima requisição tenta de novo.
+ * Se a criação falhar, nada é guardado, e a próxima requisição tenta de novo (decisão a da T3.3b:
+ * sem disjuntor; a Empresa volta assim que o banco volta).
  */
 public class TenantRoutingDataSource extends AbstractRoutingDataSource implements DisposableBean {
 
@@ -51,7 +55,31 @@ public class TenantRoutingDataSource extends AbstractRoutingDataSource implement
             throw new IllegalStateException(
                     "Acesso ao banco de Empresa sem Empresa definida na requisição (sem fallback, ADR 0002)");
         }
-        return pools.computeIfAbsent(slug, factory::create);
+        try {
+            return pools.computeIfAbsent(slug, factory::create);
+        } catch (TenantUnavailableException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            // O banco não respondeu ao abrir o pool, ou recusou o login: 503, e nada fica guardado.
+            throw new TenantUnavailableException(e);
+        }
+    }
+
+    /**
+     * Com o pool já criado, o banco pode cair depois: o Hikari espera até 5 s e lança uma
+     * {@link SQLException}. Ela vira {@link TenantUnavailableException} (503); o Spring a embrulha numa
+     * {@code CannotCreateTransactionException}, e o handler global a encontra lá dentro. Sem Empresa
+     * no contexto, a {@link IllegalStateException} de {@link #determineTargetDataSource()} passa
+     * direto: é erro de programação (500), não indisponibilidade.
+     */
+    @Override
+    public Connection getConnection() throws SQLException {
+        DataSource target = determineTargetDataSource();
+        try {
+            return target.getConnection();
+        } catch (SQLException e) {
+            throw new TenantUnavailableException(e);
+        }
     }
 
     /** Fecha todos os pools quando a API para: as conexões são devolvidas ao servidor. */
