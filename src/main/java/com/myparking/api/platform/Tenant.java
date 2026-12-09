@@ -116,6 +116,32 @@ public class Tenant {
         changeStatus(TenantStatus.PROVISIONING, null);
     }
 
+    /**
+     * O banco ficou pronto: guarda a senha (já criptografada) e passa a {@code ACTIVE}. A senha só
+     * existe numa Empresa provisionada: preenchida significa "o banco aceita esta senha".
+     */
+    public void activate(byte[] encryptedDbPassword) {
+        requireStatus(TenantStatus.PROVISIONING, TenantStatus.ACTIVE);
+        this.dbPasswordEncrypted = encryptedDbPassword;
+        changeStatus(TenantStatus.ACTIVE, null);
+    }
+
+    /** O provisionamento falhou: {@code FAILED}, com o motivo no histórico (ADR 0006). */
+    public void fail(String reason) {
+        requireStatus(TenantStatus.PROVISIONING, TenantStatus.FAILED);
+        changeStatus(TenantStatus.FAILED, reason);
+    }
+
+    /**
+     * Transições fechadas (ADR 0006): só sai de PROVISIONING para ACTIVE ou FAILED. As demais
+     * transições, com o 409 TENANT_STATUS_CONFLICT, chegam com a suspensão e o reprocessamento.
+     */
+    private void requireStatus(TenantStatus expected, TenantStatus target) {
+        if (status != expected) {
+            throw new IllegalStateException("Transição de status inválida: " + status + " -> " + target);
+        }
+    }
+
     /** Único ponto que altera o status: garante que toda mudança gere histórico. */
     private void changeStatus(TenantStatus newStatus, String reason) {
         statusHistory.add(new TenantStatusHistory(this, this.status, newStatus, reason));

@@ -5,10 +5,13 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.UUID;
 
 /**
- * Acesso ao cadastro de Empresas (unidade de persistência "auth", ver AuthDataSourceConfig).
- *
- * <p>É o único repositório do agregado: o histórico de status é salvo junto com o Tenant (cascade).
- * As consultas específicas (por slug, por CNPJ) entram nas tarefas que as usam.
+ * Cadastro das Empresas no autenticador. Os métodos {@code existsBy...} são derivados do nome:
+ * o Spring Data gera {@code select ... where slug = ? fetch first 1 rows only}, com o valor
+ * sempre por parâmetro.
  */
 public interface TenantRepository extends JpaRepository<Tenant, UUID> {
+
+    boolean existsBySlug(String slug);
+
+    boolean existsByCnpj(String cnpj);
 }
