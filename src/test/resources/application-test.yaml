@@ -1,0 +1,8 @@
+# Perfil do teste de isolamento (T6.1). Os endereços e os segredos (todos fictícios, gerados a cada
+# execução) vêm do próprio teste, pelos containers do Testcontainers: nada do .env local é lido.
+logging:
+  structured:
+    format:
+      console: ""
+  pattern:
+    correlation: "[%X{requestId:-}] [%X{tenant:-}] "

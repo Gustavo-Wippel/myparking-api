@@ -7,12 +7,12 @@ import org.springframework.stereotype.Component;
 import java.util.Optional;
 
 /**
- * Fora do perfil dev, enquanto o JWT não existe: nenhuma requisição tem Empresa (decisão 1b da
+ * Fora dos perfis dev e test, enquanto o JWT não existe: nenhuma requisição tem Empresa (decisão 1b da
  * T3.1). "Fechado por padrão": as rotas de Empresa respondem 400 TENANT_REQUIRED, nada forjável
  * chega à produção, e a plataforma ({@code /platform/**}) continua funcionando.
  */
 @Component
-@Profile("!dev")
+@Profile("!dev & !test")
 public class NoTenantResolver implements TenantResolver {
 
     @Override
