@@ -2,6 +2,7 @@ package com.myparking.api.tenant.stay;
 
 import com.myparking.api.shared.error.ApiException;
 import com.myparking.api.shared.error.ConflictException;
+import com.myparking.api.shared.persistence.ConstraintViolations;
 import com.myparking.api.tenancy.TenantTransactional;
 import com.myparking.api.tenant.pricing.PriceTableVersion;
 import com.myparking.api.tenant.pricing.PriceTableVersionRepository;
@@ -12,6 +13,7 @@ import com.myparking.api.tenant.unit.UnitRepository;
 import com.myparking.api.vehicle.VehicleCatalog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -26,6 +28,9 @@ import java.util.List;
 public class StayService {
 
     private static final Logger log = LoggerFactory.getLogger(StayService.class);
+
+    /** O índice único parcial da V5: a segunda camada da RN-07. */
+    private static final String OPEN_PLATE_INDEX = "ux_stay_open_plate";
 
     private final UnitRepository units;
     private final PriceTableVersionRepository priceTables;
@@ -51,9 +56,10 @@ public class StayService {
      *   <li>a placa não tem Estadia em aberto nesta Unidade ({@code 409}, RN-07).</li>
      * </ol>
      *
-     * <p>A checagem 4 é só a PRIMEIRA camada da RN-07: "consulta, depois grava". Duas requisições
-     * simultâneas podem passar juntas pela consulta, antes de qualquer uma gravar. A segunda camada,
-     * o índice único parcial, vem na T4.3, depois do experimento que mostra a corrida (P5).
+     * <p>A checagem 4 é a PRIMEIRA camada da RN-07: "consulta, depois grava". Duas requisições
+     * simultâneas podem passar juntas pela consulta (o experimento da T4.2 mostrou isso em 38 de 50
+     * pares). A segunda camada é o índice único parcial {@code ux_stay_open_plate} (T4.3), traduzido
+     * para o mesmo 409 em {@link #save}.
      */
     @TenantTransactional
     public Stay checkIn(long unitId, CheckInRequest request) {
@@ -65,12 +71,10 @@ public class StayService {
                         "A Unidade ainda não tem Tabela de preços."));
         LicensePlate plate = LicensePlate.of(request.licensePlate());
         if (stays.existsByUnit_IdAndLicensePlateAndCheckOutAtIsNull(unitId, plate)) {
-            // Sem a placa na mensagem: o GlobalExceptionHandler registra a mensagem do 409 em WARN.
-            throw new ConflictException("STAY_ALREADY_OPEN",
-                    "Esta placa já tem uma Estadia em aberto nesta Unidade.");
+            throw alreadyOpen(null);
         }
         // Os nomes do Catálogo, e não os digitados: "fiat"/"argo" ficam "Fiat"/"Argo" (RN-06).
-        Stay stay = stays.save(new Stay(unit, priceTable, plate, vehicle.brand(), vehicle.model(),
+        Stay stay = save(new Stay(unit, priceTable, plate, vehicle.brand(), vehicle.model(),
                 vehicle.type(), clock.instant()));
         log.atInfo().addKeyValue("unitId", unitId).addKeyValue("stayId", stay.getId())
                 .addKeyValue("priceTableVersionId", priceTable.getId())
@@ -90,6 +94,28 @@ public class StayService {
     @TenantTransactional(readOnly = true)
     public Stay get(long stayId) {
         return stays.findById(stayId).orElseThrow(StayNotFoundException::new);
+    }
+
+    /**
+     * {@code saveAndFlush}: o INSERT sai AGORA, dentro deste try (o mesmo padrão da Unidade, T2.1). Na
+     * corrida, o INSERT da segunda requisição espera o da primeira terminar e falha com 23505 no índice
+     * {@code ux_stay_open_plate}; a resposta é a mesma da consulta.
+     */
+    private Stay save(Stay stay) {
+        try {
+            return stays.saveAndFlush(stay);
+        } catch (DataIntegrityViolationException e) {
+            if (!OPEN_PLATE_INDEX.equals(ConstraintViolations.nameOf(e))) {
+                throw e; // outra restrição: é bug, não corrida. Vira 500 no handler.
+            }
+            throw alreadyOpen(e);
+        }
+    }
+
+    /** Sem a placa na mensagem: o GlobalExceptionHandler registra a mensagem do 409 em WARN (D27). */
+    private static ConflictException alreadyOpen(Throwable cause) {
+        return new ConflictException("STAY_ALREADY_OPEN", "Esta placa já tem uma Estadia em aberto nesta Unidade.",
+                cause);
     }
 
     private static ApiException notInCatalog() {

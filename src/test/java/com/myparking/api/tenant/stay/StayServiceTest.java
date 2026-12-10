@@ -11,9 +11,12 @@ import com.myparking.api.tenant.unit.UnitNotFoundException;
 import com.myparking.api.tenant.unit.UnitRepository;
 import com.myparking.api.vehicle.VehicleCatalog;
 import com.myparking.api.vehicle.VehicleType;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -48,7 +51,7 @@ class StayServiceTest {
         givenUnitWithTable();
         when(catalog.find("fiat", "argo")).thenReturn(Optional.of(
                 new VehicleCatalog.Entry("Fiat", "Argo", VehicleType.CAR)));
-        when(stays.save(any())).thenAnswer(call -> call.getArgument(0));
+        when(stays.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
 
         Stay stay = service.checkIn(1L, new CheckInRequest("abc-1234", "fiat", "argo"));
 
@@ -70,7 +73,7 @@ class StayServiceTest {
         assertThatThrownBy(() -> service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Fusca")))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getCode()).isEqualTo("VEHICLE_NOT_IN_CATALOG"));
-        verify(stays, never()).save(any());
+        verify(stays, never()).saveAndFlush(any());
     }
 
     @Test
@@ -82,7 +85,7 @@ class StayServiceTest {
         assertThatThrownBy(() -> service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Argo")))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.getCode()).isEqualTo("PRICE_TABLE_REQUIRED"));
-        verify(stays, never()).save(any());
+        verify(stays, never()).saveAndFlush(any());
     }
 
     @Test
@@ -96,7 +99,30 @@ class StayServiceTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.getCode()).isEqualTo("STAY_ALREADY_OPEN"))
                 .message().doesNotContain("ABC1234").doesNotContain("abc-1234"); // D27: vai para o log
-        verify(stays, never()).save(any());
+        verify(stays, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void whenTheIndexStopsARaceTheAnswerIsTheSame409() {
+        givenUnitWithTable();
+        givenArgo();
+        when(stays.saveAndFlush(any())).thenThrow(violationOf("ux_stay_open_plate"));
+
+        assertThatThrownBy(() -> service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Argo")))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("STAY_ALREADY_OPEN"))
+                .hasCauseInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void anyOtherViolationIsABugAndIsNotDisguisedAsDuplicate() {
+        givenUnitWithTable();
+        givenArgo();
+        DataIntegrityViolationException other = violationOf("ck_stay_amount");
+        when(stays.saveAndFlush(any())).thenThrow(other);
+
+        assertThatThrownBy(() -> service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Argo")))
+                .isSameAs(other);
     }
 
     @Test
@@ -116,6 +142,12 @@ class StayServiceTest {
         assertThatThrownBy(() -> service.get(9L))
                 .isInstanceOfSatisfying(StayNotFoundException.class,
                         e -> assertThat(e.getCode()).isEqualTo("STAY_NOT_FOUND"));
+    }
+
+    /** O que o Spring entrega quando o Postgres recusa com 23505: a do Hibernate, embrulhada. */
+    private static DataIntegrityViolationException violationOf(String constraint) {
+        return new DataIntegrityViolationException("could not execute statement",
+                new ConstraintViolationException("duplicate key", new SQLException("23505"), constraint));
     }
 
     private void givenUnitWithTable() {
