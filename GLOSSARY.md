@@ -74,7 +74,7 @@ _Evitar_: rotativo, horista, cliente eventual
 _Evitar_: assinante, cliente fixo
 
 **Catálogo de veículos**:
-A lista de marcas e modelos aceitos no **Check-in**, igual para todas as **Empresas**. Cada modelo é carro ou moto, e cada marca tem um modelo "Outro" para o que não estiver na lista.
+A lista de marcas e modelos aceitos no **Check-in**, igual para todas as **Empresas**. Cada modelo é carro ou moto, e cada marca tem um modelo "Outro" para cada tipo que fabrica, para o que não estiver na lista.
 _Evitar_: tabela FIPE, cadastro de veículos
 
 **Check-in**:

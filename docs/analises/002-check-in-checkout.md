@@ -42,7 +42,7 @@ Ao final do ciclo, o Gustavo deve saber explicar e demonstrar:
   - **Check-in** do **Avulso** numa **Unidade** (placa, marca e modelo).
   - **Checkout** com o valor calculado e gravado.
   - Consultas: **Estadias** em aberto de uma **Unidade** e uma **Estadia** pelo id.
-  - **Catálogo de veículos** em `cars.json`, com carros, motos e modelos genéricos.
+  - **Catálogo de veículos** em `vehicle-catalog.json` (era `cars.json`, renomeado na T1.2), com carros, motos e modelos genéricos.
 - **Fora (fica para depois):**
   - **Mensalista** e cadastro de **Cliente** (responde à pergunta aberta da análise 001: fica para um ciclo próprio).
   - Forma de pagamento (dinheiro, Pix, cartão), comprovante e cancelamento de **Check-in**.
@@ -73,7 +73,7 @@ Ao final do ciclo, o Gustavo deve saber explicar e demonstrar:
 - **RN-01:** Toda **Estadia** pertence a uma **Unidade**.
 - **RN-02:** O **Check-in** só é aceito numa **Unidade** que já tenha **Tabela de preços**; senão, `409` ("a **Unidade** ainda não tem **Tabela de preços**").
 - **RN-03:** A placa aceita os formatos brasileiros antigo (`ABC1234`) e Mercosul (`ABC1D23`), com ou sem hífen e em qualquer caixa. É gravada em maiúsculas e sem hífen. Outro formato: `400`.
-- **RN-04:** Marca e modelo são obrigatórios e precisam existir no **Catálogo de veículos**; senão, `400`. Cada marca tem um modelo "Outro", e existe a marca "Outra", para que nenhum veículo fique sem **Check-in**.
+- **RN-04:** Marca e modelo são obrigatórios e precisam existir no **Catálogo de veículos**; senão, `400`. Cada marca tem um modelo genérico ("Outro (carro)", "Outro (moto)") para cada tipo de veículo que fabrica, e a marca "Outra" tem os dois, para que nenhum veículo fique sem **Check-in** (refinado na T1.2: a Fiat não tem "Outro (moto)").
 - **RN-05:** O tipo do veículo (carro ou moto) vem do modelo escolhido no **Catálogo de veículos**; o **Check-in** não o pede. Os genéricos são "Outro (carro)" e "Outro (moto)".
 - **RN-06:** A **Estadia** guarda uma cópia do nome da marca e do modelo: mudar o catálogo não muda o histórico.
 - **RN-07:** Uma placa só pode ter uma **Estadia** em aberto por **Unidade**; um segundo **Check-in** responde `409`. Duas camadas, como no slug da **Empresa**: o service consulta antes (o caso comum, com mensagem clara) e um índice único parcial barra a corrida, que o service traduz para o mesmo `409` (D13).
@@ -157,7 +157,7 @@ As decisões de escopo, já fechadas e simples de reverter:
 | D5 | Preço por tipo de veículo | Carro e moto |
 | D6 | **Usuário** neste ciclo | Anônimo dentro da **Empresa**; "quem fez" vai para o ciclo de autenticação |
 | D12 | Formato da placa | Antigo e Mercosul, normalizada (RN-03) |
-| D16 | Modelo fora do catálogo | Genéricos "Outro" por marca e a marca "Outra" (RN-04) |
+| D16 | Modelo fora do catálogo | Genéricos "Outro" por marca, só dos tipos que a marca fabrica (refinado na T1.2), e a marca "Outra" com os dois (RN-04) |
 | D17 | Carro ou moto | Derivado do modelo no catálogo (RN-05) |
 | D18 | **Unidade** sem **Tabela de preços** | Bloqueia o **Check-in** com `409` (RN-02) |
 | D19 | Consulta prévia do valor | Fora do ciclo |
