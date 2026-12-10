@@ -17,5 +17,12 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
     @Query("select count(u) > 0 from Unit u where lower(u.name) = lower(:name)")
     boolean existsByNameIgnoringCase(@Param("name") String name);
 
+    /**
+     * A mesma regra na edição (T2.2): outra Unidade, que não esta, com o nome. Sem o {@code id <> :id},
+     * renomear "Centro" para "CENTRO" conflitaria com ela mesma.
+     */
+    @Query("select count(u) > 0 from Unit u where lower(u.name) = lower(:name) and u.id <> :id")
+    boolean existsByNameIgnoringCaseInAnotherUnit(@Param("name") String name, @Param("id") long id);
+
     List<Unit> findAllByOrderByNameAsc();
 }

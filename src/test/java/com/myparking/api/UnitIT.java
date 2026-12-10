@@ -110,6 +110,45 @@ class UnitIT extends AbstractIntegrationTest {
         }
     }
 
+    // Edição (T2.2, RF-03). Cada teste cria a própria Unidade, com nomes que não mudam a ordem
+    // conferida em listsByNameAndGetsById ("Aeroporto" continua a primeira).
+
+    @Test
+    void editReplacesNameAndAddressAndAcceptsChangingOnlyTheCase() {
+        long leste = idOf(call(HttpMethod.POST, "/units", UNIT_A, unit("Leste", "SC")));
+
+        Reply edited = call(HttpMethod.PUT, "/units/" + leste, UNIT_A,
+                "{\"name\":\"LESTE\",\"address\":\"Rua 9, 900\",\"city\":\"Blumenau\",\"state\":\"sc\"}");
+
+        assertThat(edited.status()).isEqualTo(200);
+        assertThat(edited.body()).contains("\"name\":\"LESTE\"", "\"address\":\"Rua 9, 900\"", "\"city\":\"Blumenau\"");
+        assertThat(call(HttpMethod.GET, "/units/" + leste, UNIT_A, null).body()).contains("\"name\":\"LESTE\"");
+    }
+
+    @Test
+    void editToTheNameOfAnotherUnitIs409AndChangesNothing() {
+        long oeste = idOf(call(HttpMethod.POST, "/units", UNIT_A, unit("Oeste", "SC")));
+
+        Reply edited = call(HttpMethod.PUT, "/units/" + oeste, UNIT_A, unit("aeroporto", "SC"));
+
+        assertThat(edited.status()).isEqualTo(409);
+        assertThat(edited.body()).contains("\"code\":\"UNIT_ALREADY_EXISTS\"");
+        assertThat(call(HttpMethod.GET, "/units/" + oeste, UNIT_A, null).body()).contains("\"name\":\"Oeste\"");
+    }
+
+    @Test
+    void editOfAUnitThatDoesNotExistIs404() {
+        Reply missing = call(HttpMethod.PUT, "/units/999999", UNIT_A, unit("Sul", "SC"));
+
+        assertThat(missing.status()).isEqualTo(404);
+        assertThat(missing.body()).contains("\"code\":\"UNIT_NOT_FOUND\"");
+    }
+
+    private static long idOf(Reply created) {
+        assertThat(created.status()).isEqualTo(201);
+        return Long.parseLong(created.body().replaceAll("^\\{\"id\":(\\d+),.*", "$1"));
+    }
+
     private static String unit(String name, String state) {
         return "{\"name\":\"%s\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"%s\"}"
                 .formatted(name, state);

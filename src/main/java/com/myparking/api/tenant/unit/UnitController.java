@@ -1,12 +1,13 @@
 package com.myparking.api.tenant.unit;
 
-import com.myparking.api.tenant.unit.dto.CreateUnitRequest;
+import com.myparking.api.tenant.unit.dto.UnitRequest;
 import com.myparking.api.tenant.unit.dto.UnitResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,7 +32,7 @@ class UnitController {
 
     /** 201 Created, com o header Location apontando para a Unidade criada. */
     @PostMapping
-    ResponseEntity<UnitResponse> create(@Valid @RequestBody CreateUnitRequest request) {
+    ResponseEntity<UnitResponse> create(@Valid @RequestBody UnitRequest request) {
         Unit unit = service.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(unit.getId()).toUri();
@@ -47,5 +48,11 @@ class UnitController {
     @GetMapping("/{id}")
     UnitResponse get(@PathVariable long id) {
         return UnitResponse.from(service.get(id));
+    }
+
+    /** Edição (T2.2): substitui nome e endereço; 200 com a Unidade como ficou. */
+    @PutMapping("/{id}")
+    UnitResponse update(@PathVariable long id, @Valid @RequestBody UnitRequest request) {
+        return UnitResponse.from(service.update(id, request));
     }
 }

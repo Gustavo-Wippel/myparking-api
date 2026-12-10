@@ -173,6 +173,7 @@ As decisões de escopo, já fechadas e simples de reverter:
 | D31 | Nome e endereço da **Unidade** | Nome único na **Empresa**, comparado em minúsculas (RN-16); cidade e UF em campos próprios, pensando em relatórios de cobrança por estado e nas regras por região (RN-17) |
 | D32 | Limites dos valores | Tabela: até R$ 9.999,99 e 1.440 minutos (RN-11); valor cobrado em `numeric(12,2)` (RN-13). Sem isso, um valor gigante estouraria a coluna e viraria `500` em vez de `400` |
 | D33 | Saída antes da entrada (relógios de servidores diferentes) | Corrigir para duração zero e registrar `WARN` (RN-18), como o OpenTelemetry faz com durações de spans. Recusadas: gravar como veio (dado incoerente nos relatórios), recusar o **Checkout** (o **Operador** preso por falha de infra) e usar o relógio do Postgres (os testes de limite com `Clock` ficariam difíceis). O NTP sincronizado nos servidores é pré-requisito de infraestrutura |
+| D34 | Duas edições simultâneas da mesma **Unidade** (decidida na T2.2) | A última gravação vence. Recusadas: trava otimista com a versão indo e voltando entre o `GET` e o `PUT` (o par `ETag` / `If-Match` do HTTP), que acrescenta contrato para um risco quase inexistente; e trava pessimista, que não serve, porque não há transação aberta entre o `GET` e o `PUT`. Editar **Unidade** é raro e só o **Gestor** o faz |
 
 ### D2: A **Unidade** entra neste ciclo?
 | Opção | Prós | Contras |
@@ -291,6 +292,7 @@ O caso realista é o duplo clique no botão de encerrar. O Gustavo pediu referê
 | A trava do **Checkout** demora porque a transação é longa ou travou | Médio: threads e conexões presas | Transação curta (lê, calcula e grava, sem chamadas externas) e `lock_timeout` de 3 s (D30) |
 | Um valor fora do limite da coluna vira `500` | Baixo | Limites de validação (D32) |
 | Com várias instâncias da API, relógios diferentes gravam a saída antes da entrada | Baixo hoje (uma instância só) | NTP na infraestrutura; correção para duração zero com `WARN` (D33) |
+| Duas edições simultâneas da mesma **Unidade**: a segunda apaga a primeira sem aviso (*lost update*) | Baixo: edição rara, e o **Gestor** vê o resultado | Risco aceito (D34) |
 | Fuso horário inconsistente entre JVM, Hibernate e banco desloca os horários | Alto: valores errados | Tudo em UTC (D23); `Instant` com `timestamptz`; teste que grava e lê um horário conhecido |
 | Precisão diferente: o `Instant` tem nanossegundos e o `timestamptz` guarda microssegundos | Baixo: um limite como "15min00s" pode mudar de lado entre a memória e o banco | Horário truncado a segundos (D28) |
 | Um valor decimal criado a partir de `double` ou comparado com `equals` | Médio: valores errados ou validações que falham | `BigDecimal` a partir de texto, `compareTo` nas comparações, testes com os valores da RN-12 |

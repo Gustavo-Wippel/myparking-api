@@ -1,7 +1,7 @@
 package com.myparking.api.tenancy;
 
 import com.myparking.api.tenant.unit.UnitService;
-import com.myparking.api.tenant.unit.dto.CreateUnitRequest;
+import com.myparking.api.tenant.unit.dto.UnitRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionAttribute;
@@ -23,10 +23,13 @@ class TenantTransactionalTest {
 
     @Test
     void writesRunInATransactionOfTheTenantDatabase() throws Exception {
-        TransactionAttribute create = attributeOf("create", CreateUnitRequest.class);
+        TransactionAttribute create = attributeOf("create", UnitRequest.class);
+        TransactionAttribute update = attributeOf("update", long.class, UnitRequest.class);
 
         assertThat(create.getQualifier()).isEqualTo("tenantTransactionManager");
         assertThat(create.isReadOnly()).isFalse();
+        assertThat(update.getQualifier()).isEqualTo("tenantTransactionManager");
+        assertThat(update.isReadOnly()).isFalse();
     }
 
     @Test

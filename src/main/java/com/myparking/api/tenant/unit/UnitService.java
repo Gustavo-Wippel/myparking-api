@@ -3,7 +3,7 @@ package com.myparking.api.tenant.unit;
 import com.myparking.api.shared.error.ConflictException;
 import com.myparking.api.shared.persistence.ConstraintViolations;
 import com.myparking.api.tenancy.TenantTransactional;
-import com.myparking.api.tenant.unit.dto.CreateUnitRequest;
+import com.myparking.api.tenant.unit.dto.UnitRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -13,7 +13,7 @@ import java.time.Clock;
 import java.util.List;
 
 /**
- * Cadastro e consulta de Unidades (RF-01, RF-02; plano 002, T2.1). Tudo no banco da Empresa da
+ * Cadastro, consulta e edição de Unidades (RF-01 a RF-03; plano 002, T2.1 e T2.2). Tudo no banco da Empresa da
  * requisição: as transações são {@link TenantTransactional}, nunca o {@code @Transactional} sem
  * nome (que abriria a transação no autenticador).
  */
@@ -42,24 +42,49 @@ public class UnitService {
      * </ol>
      */
     @TenantTransactional
-    public Unit create(CreateUnitRequest request) {
+    public Unit create(UnitRequest request) {
         String name = Unit.normalizeName(request.name());
         if (repository.existsByNameIgnoringCase(name)) {
             throw alreadyExists(name, null);
         }
-        Unit unit = new Unit(name, request.address(), request.city(), request.state(), clock.instant());
+        Unit unit = save(new Unit(name, request.address(), request.city(), request.state(), clock.instant()));
+        log.atInfo().addKeyValue("unitId", unit.getId()).log("Unidade {} criada", unit.getId());
+        return unit;
+    }
+
+    /**
+     * Edição (RF-03, T2.2): substitui nome e endereço, com a mesma regra de nome único, ignorando a
+     * própria Unidade. Renomear "Centro" para "CENTRO" passa nas duas camadas: a consulta exclui o
+     * próprio id, e no índice a linha é a mesma, com o mesmo {@code lower(name)}.
+     *
+     * <p>Duas edições simultâneas: a última vence (D34, risco aceito: editar Unidade é raro).
+     */
+    @TenantTransactional
+    public Unit update(long id, UnitRequest request) {
+        Unit unit = repository.findById(id).orElseThrow(UnitNotFoundException::new);
+        String name = Unit.normalizeName(request.name());
+        if (repository.existsByNameIgnoringCaseInAnotherUnit(name, id)) {
+            throw alreadyExists(name, null);
+        }
+        unit.update(name, request.address(), request.city(), request.state(), clock.instant());
+        save(unit);
+        log.atInfo().addKeyValue("unitId", id).log("Unidade {} editada", id);
+        return unit;
+    }
+
+    /**
+     * {@code saveAndFlush}: o INSERT (ou o UPDATE) sai AGORA, dentro deste try. Com {@code save}, ele
+     * poderia sair só no commit, já fora do método, e a violação escaparia da tradução abaixo.
+     */
+    private Unit save(Unit unit) {
         try {
-            // saveAndFlush: o INSERT sai AGORA, dentro deste try. Com save, ele sairia só no commit,
-            // já fora do método, e a violação escaparia da tradução abaixo.
-            unit = repository.saveAndFlush(unit);
+            return repository.saveAndFlush(unit);
         } catch (DataIntegrityViolationException e) {
             if (!UNIQUE_NAME_INDEX.equals(ConstraintViolations.nameOf(e))) {
                 throw e; // outra restrição: é bug, não duplicidade. Vira 500 no handler.
             }
-            throw alreadyExists(name, e);
+            throw alreadyExists(unit.getName(), e);
         }
-        log.atInfo().addKeyValue("unitId", unit.getId()).log("Unidade {} criada", unit.getId());
-        return unit;
     }
 
     @TenantTransactional(readOnly = true)

@@ -56,12 +56,20 @@ public class Unit {
 
     /** {@code now} vem do Clock da aplicação (T1.1), e não de {@code Instant.now()}: testável. */
     public Unit(String name, String address, String city, String state, Instant now) {
+        this.createdAt = Objects.requireNonNull(now);
+        update(name, address, city, state, now);
+    }
+
+    /**
+     * Substitui nome e endereço (T2.2), com as mesmas normalizações do cadastro. Não há controle de
+     * edições simultâneas: a última gravação vence (decisão da T2.2, D34 da análise).
+     */
+    public void update(String name, String address, String city, String state, Instant now) {
         this.name = normalizeName(name);
         this.address = address.strip();
         this.city = city.strip();
         this.state = state.strip().toUpperCase(Locale.ROOT); // "sc" → "SC" (decisão 3 da T2.1)
-        this.createdAt = Objects.requireNonNull(now);
-        this.updatedAt = now;
+        this.updatedAt = Objects.requireNonNull(now);
     }
 
     /** Sem espaços nas pontas; maiúsculas e minúsculas ficam como foram digitadas (RN-16). */
