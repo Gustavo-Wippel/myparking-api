@@ -73,7 +73,7 @@ class PlatformKeyFilterTest {
     void protectsOnlyThePlatformPaths() throws Exception {
         assertThat(filter.shouldNotFilter(request("/platform", null))).isFalse();
         assertThat(filter.shouldNotFilter(request("/platform/tenants/123", null))).isFalse();
-        assertThat(filter.shouldNotFilter(request("/parking/checkin", null))).isTrue();
+        assertThat(filter.shouldNotFilter(request("/units/1/stays", null))).isTrue();
         // Mesmo prefixo, outro caminho: não é /platform.
         assertThat(filter.shouldNotFilter(request("/platformx", null))).isTrue();
     }

@@ -67,7 +67,7 @@ class TenantFilterTest {
             seenByLogs.set(MDC.get(TenantFilter.MDC_KEY));
         };
 
-        filter.doFilter(request("/parking/checkin", "demo-a"), new MockHttpServletResponse(), chain);
+        filter.doFilter(request("/units/1/stays", "demo-a"), new MockHttpServletResponse(), chain);
 
         assertThat(seenByController.get()).contains("demo-a");
         assertThat(seenByLogs.get()).isEqualTo("demo-a");
@@ -81,7 +81,7 @@ class TenantFilterTest {
             throw new IllegalStateException("falha no controller");
         };
 
-        assertThatThrownBy(() -> filter.doFilter(request("/parking/checkin", "demo-a"),
+        assertThatThrownBy(() -> filter.doFilter(request("/units/1/stays", "demo-a"),
                 new MockHttpServletResponse(), failingChain))
                 .isInstanceOf(IllegalStateException.class);
 
@@ -90,7 +90,7 @@ class TenantFilterTest {
 
     @Test
     void theNextRequestOnTheSameThreadDoesNotInheritTheTenant() throws Exception {
-        filter.doFilter(request("/parking/checkin", "demo-a"), new MockHttpServletResponse(), new MockFilterChain());
+        filter.doFilter(request("/units/1/stays", "demo-a"), new MockHttpServletResponse(), new MockFilterChain());
 
         // Mesma thread, rota sem Empresa: o filtro nem roda, e o contexto precisa estar vazio.
         AtomicReference<Optional<String>> seen = new AtomicReference<>();
@@ -104,7 +104,7 @@ class TenantFilterTest {
     void withoutATenantRespondsTenantRequired() throws Exception {
         MockFilterChain chain = new MockFilterChain();
 
-        filter.doFilter(request("/parking/checkin", null), new MockHttpServletResponse(), chain);
+        filter.doFilter(request("/units/1/stays", null), new MockHttpServletResponse(), chain);
 
         assertThat(chain.getRequest()).as("a cadeia parou").isNull();
         assertThat(resolved).singleElement().isInstanceOfSatisfying(ApiException.class, ex -> {
@@ -119,7 +119,7 @@ class TenantFilterTest {
             resolved.clear();
             MockFilterChain chain = new MockFilterChain();
 
-            filter.doFilter(request("/parking/checkin", invalid), new MockHttpServletResponse(), chain);
+            filter.doFilter(request("/units/1/stays", invalid), new MockHttpServletResponse(), chain);
 
             assertThat(chain.getRequest()).as("a cadeia parou para %s", invalid).isNull();
             assertThat(resolved).singleElement().isInstanceOfSatisfying(ApiException.class, ex -> {
@@ -155,7 +155,7 @@ class TenantFilterTest {
     void outsideTheDevProfileNoRequestHasATenant() throws Exception {
         TenantFilter closed = new TenantFilter(new NoTenantResolver(), registry, availability, recordingResolver);
 
-        closed.doFilter(request("/parking/checkin", "demo-a"), new MockHttpServletResponse(), new MockFilterChain());
+        closed.doFilter(request("/units/1/stays", "demo-a"), new MockHttpServletResponse(), new MockFilterChain());
 
         assertThat(resolved).singleElement().isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.getCode()).isEqualTo("TENANT_REQUIRED"));
     }
@@ -173,7 +173,7 @@ class TenantFilterTest {
     void anUnknownTenantGetsTheSameGenericForbiddenAsAnInvalidValue() throws Exception {
         MockFilterChain chain = new MockFilterChain();
 
-        filter.doFilter(request("/parking/checkin", "nao-existe"), new MockHttpServletResponse(), chain);
+        filter.doFilter(request("/units/1/stays", "nao-existe"), new MockHttpServletResponse(), chain);
 
         assertThat(chain.getRequest()).isNull();
         assertThat(resolved).singleElement().isInstanceOfSatisfying(ApiException.class, ex -> {
@@ -186,7 +186,7 @@ class TenantFilterTest {
 
     @Test
     void anInvalidValueDoesNotEvenReachTheDatabase() throws Exception {
-        filter.doFilter(request("/parking/checkin", "../x"), new MockHttpServletResponse(), new MockFilterChain());
+        filter.doFilter(request("/units/1/stays", "../x"), new MockHttpServletResponse(), new MockFilterChain());
 
         verify(registry, never()).find(org.mockito.ArgumentMatchers.anyString());
     }
@@ -210,7 +210,7 @@ class TenantFilterTest {
         assertRefused("demo-a", HttpStatus.SERVICE_UNAVAILABLE, "TENANT_UNAVAILABLE");
         resolved.clear();
         MockFilterChain other = new MockFilterChain();
-        filter.doFilter(request("/parking/checkin", "demo-b"), new MockHttpServletResponse(), other);
+        filter.doFilter(request("/units/1/stays", "demo-b"), new MockHttpServletResponse(), other);
         assertThat(other.getRequest()).as("as outras Empresas seguem normais").isNotNull();
     }
 
@@ -220,7 +220,7 @@ class TenantFilterTest {
         when(registry.find("demo-a")).thenThrow(databaseDown);
         MockFilterChain chain = new MockFilterChain();
 
-        filter.doFilter(request("/parking/checkin", "demo-a"), new MockHttpServletResponse(), chain);
+        filter.doFilter(request("/units/1/stays", "demo-a"), new MockHttpServletResponse(), chain);
 
         assertThat(chain.getRequest()).isNull();
         assertThat(resolved).containsExactly(databaseDown); // vira 500 INTERNAL_ERROR no handler global
@@ -230,7 +230,7 @@ class TenantFilterTest {
     private void assertRefused(String slug, HttpStatus status, String code) throws Exception {
         MockFilterChain chain = new MockFilterChain();
 
-        filter.doFilter(request("/parking/checkin", slug), new MockHttpServletResponse(), chain);
+        filter.doFilter(request("/units/1/stays", slug), new MockHttpServletResponse(), chain);
 
         assertThat(chain.getRequest()).as("a cadeia parou para %s", slug).isNull();
         assertThat(resolved).singleElement().isInstanceOfSatisfying(ApiException.class, ex -> {

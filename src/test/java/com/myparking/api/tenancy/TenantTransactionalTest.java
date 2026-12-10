@@ -2,6 +2,8 @@ package com.myparking.api.tenancy;
 
 import com.myparking.api.tenant.pricing.PriceTableService;
 import com.myparking.api.tenant.pricing.dto.PriceTableRequest;
+import com.myparking.api.tenant.stay.StayService;
+import com.myparking.api.tenant.stay.dto.CheckInRequest;
 import com.myparking.api.tenant.unit.UnitService;
 import com.myparking.api.tenant.unit.dto.UnitRequest;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,16 @@ class TenantTransactionalTest {
         assertThat(replaceTable.isReadOnly()).isFalse();
         assertThat(currentTable.getQualifier()).isEqualTo("tenantTransactionManager");
         assertThat(currentTable.isReadOnly()).isTrue();
+
+        TransactionAttribute checkIn = attributeOf(StayService.class, "checkIn", long.class, CheckInRequest.class);
+        TransactionAttribute listOpen = attributeOf(StayService.class, "listOpen", long.class);
+        TransactionAttribute getStay = attributeOf(StayService.class, "get", long.class);
+        assertThat(checkIn.getQualifier()).isEqualTo("tenantTransactionManager");
+        assertThat(checkIn.isReadOnly()).isFalse();
+        assertThat(listOpen.getQualifier()).isEqualTo("tenantTransactionManager");
+        assertThat(listOpen.isReadOnly()).isTrue();
+        assertThat(getStay.getQualifier()).isEqualTo("tenantTransactionManager");
+        assertThat(getStay.isReadOnly()).isTrue();
     }
 
     @Test
