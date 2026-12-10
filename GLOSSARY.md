@@ -93,15 +93,19 @@ _No código_: `Stay`
 **Tabela de preços**:
 Os valores que uma **Unidade** cobra de um **Avulso**: primeira hora, **Fração**, **Tolerância** e **Teto diário**, para carro e para moto.
 _Evitar_: tarifa, preçário, tabela de valores
+_No código_: `PriceRates` guarda os valores de um tipo de veículo (carro ou moto)
 
 **Tolerância**:
 O tempo inicial de uma **Estadia** sem cobrança (ex.: 15 minutos).
 _Evitar_: carência, período grátis
+_No código_: `toleranceMinutes`
 
 **Fração**:
 Cada intervalo de tempo cobrado depois da primeira hora (ex.: 15 minutos); uma **Fração** começada é cobrada inteira.
 _Evitar_: período adicional, bloco
+_No código_: `fractionMinutes` e `fractionPrice`
 
 **Teto diário**:
 O valor máximo cobrado a cada 24 horas de **Estadia**, contadas a partir do **Check-in**.
 _Evitar_: diária máxima, limite
+_No código_: `dailyCap`
