@@ -22,7 +22,7 @@
 ## Fase 1: Fundamentos
 Ao fim desta fase: o servidor trabalha só em UTC, com um relógio injetável truncado a segundos, e o **Catálogo de veículos** está carregado e consultável.
 
-- [ ] **T1.1: UTC e relógio injetável**
+- [x] **T1.1: UTC e relógio injetável**
   - **O que:**
     - Um bean `Clock` = `Clock.tickSeconds(ZoneOffset.UTC)`: o relógio já entrega horários truncados a segundos (D28).
     - JVM em UTC na inicialização (`TimeZone.setDefault`) e `hibernate.jdbc.time_zone: UTC` nas duas unidades de persistência.
@@ -179,4 +179,4 @@ Ao fim desta fase: o teste de isolamento cobre o domínio do estacionamento.
 | Isolamento | T5.1 |
 
 ## Registro de implementação
-(preenchido por /implementar: data, tarefa, resumo, commit)
+- **2026-12-10, T1.1:** `ClockConfig` com `Clock.tickSeconds(UTC)`; `TimeZone.setDefault(UTC)` no `main`; `hibernate.jdbc.time_zone: UTC` uma vez só em `spring.jpa.properties` (o `EntityManagerFactoryBuilder` aplica às duas unidades de persistência, o que o teste confere; `TenantDataSourceConfig` e `AuthDataSourceConfig` não precisaram mudar). **Decisões do Gustavo:** (1A) UTC garantido no código: `main` e `-Duser.timezone=UTC` no `argLine` do Maven, porque os testes não passam pelo `main`; (2A) `AbstractIntegrationTest`, a base dos `*IT` com os containers e o contexto do Spring compartilhados (padrão *singleton containers*); o `TenantIsolationIT` passou a herdar dela; (3A) só o código novo usa o `Clock`: o `@CreationTimestamp`/`@UpdateTimestamp` e o reprocessamento do plano 001 continuam como estão. `UtcTimeIT`: JVM e as duas unidades em UTC; o `Clock` sem frações de segundo; um `Instant` vai e volta idêntico mesmo com a sessão do Postgres em `America/Sao_Paulo` (o banco **exibe** 10:45 e devolve 13:45Z). Verificado: 111 unitários + 7 de integração; o `UtcTimeIT` levou 0,09 s, reaproveitando containers e contexto. Mutação: sem o `argLine`, o teste falhou com `expected "UTC" but was "America/Sao_Paulo"` (e o de ida e volta continuou passando, porque `Instant` com `timestamptz` não depende do fuso). API real no `dev`: log em `03:51:13Z` com o Windows em 00:51. Commit: pendente.

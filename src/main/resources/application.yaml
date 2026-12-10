@@ -31,6 +31,10 @@ spring:
     hibernate:
       # Quem cria e altera tabelas é o Flyway; o Hibernate só confere se as entidades batem com o banco.
       ddl-auto: validate
+    properties:
+      # Horários enviados e lidos pelo JDBC sempre em UTC (análise 002, D23), nos dois bancos: o
+      # EntityManagerFactoryBuilder aplica spring.jpa.* ao autenticador E às Empresas.
+      hibernate.jdbc.time_zone: UTC
 
   data:
     web:

@@ -28,6 +28,9 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<!-- Lido pelo Surefire e pelo Failsafe: os testes rodam em UTC, como o servidor (D23).
+		     Em produção quem garante é o main (ApiApplication); os testes não passam por ele. -->
+		<argLine>-Duser.timezone=UTC</argLine>
 	</properties>
 	<dependencies>
 		<dependency>
