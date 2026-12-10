@@ -2,13 +2,13 @@ package com.myparking.api.platform;
 
 import com.myparking.api.platform.dto.CreateTenantRequest;
 import com.myparking.api.shared.error.ApiException;
+import com.myparking.api.shared.persistence.ConstraintViolations;
 import com.myparking.api.tenancy.TenantDatabaseNames;
 import com.myparking.api.tenancy.crypto.CredentialCipher;
 import com.myparking.api.tenancy.provisioning.PasswordGenerator;
 import com.myparking.api.tenancy.provisioning.ProvisioningProperties;
 import com.myparking.api.tenancy.provisioning.TenantDatabaseProvisioner;
 import com.myparking.api.tenancy.provisioning.TenantProvisioningException;
-import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -233,24 +233,15 @@ public class TenantProvisioningService {
             return transaction.execute(status -> repository.saveAndFlush(tenant));
         } catch (DataIntegrityViolationException e) {
             // Camada 2: duas requisições passaram juntas pela camada 1; o banco barrou a segunda.
-            String message = DUPLICATE_CONSTRAINTS.get(violatedConstraint(e));
+            // A chave nula fica de fora: o Map.of recusa get(null) com NullPointerException,
+            // o que trocaria o erro original por outro (corrigido na T2.1 do plano 002).
+            String constraint = ConstraintViolations.nameOf(e);
+            String message = constraint == null ? null : DUPLICATE_CONSTRAINTS.get(constraint);
             if (message == null) {
                 throw e; // outra constraint: é bug, não duplicidade. Vira 500 no handler.
             }
             throw alreadyExists(message, e);
         }
-    }
-
-    private static String violatedConstraint(DataIntegrityViolationException e) {
-        // O Hibernate extrai o nome da constraint da mensagem do PostgreSQL (SQLState 23505).
-        Throwable cause = e;
-        while (cause != null) {
-            if (cause instanceof ConstraintViolationException violation) {
-                return violation.getConstraintName();
-            }
-            cause = cause.getCause();
-        }
-        return null;
     }
 
     private static ApiException alreadyExists(String detail, Throwable cause) {

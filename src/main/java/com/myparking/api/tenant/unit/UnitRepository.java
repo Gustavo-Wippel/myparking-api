@@ -1,0 +1,21 @@
+package com.myparking.api.tenant.unit;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+
+public interface UnitRepository extends JpaRepository<Unit, Long> {
+
+    /**
+     * A primeira camada do nome único (RN-16). {@code lower()} dos dois lados, o MESMO do índice
+     * {@code ux_unit_name}: o {@code existsByNameIgnoreCase} gerado pelo Spring Data usaria
+     * {@code upper()}, e para alguns caracteres (o "ß" alemão, por exemplo) maiúscula e minúscula
+     * não são simétricas. Assim, a consulta e o índice concordam sempre sobre o que é "o mesmo nome".
+     */
+    @Query("select count(u) > 0 from Unit u where lower(u.name) = lower(:name)")
+    boolean existsByNameIgnoringCase(@Param("name") String name);
+
+    List<Unit> findAllByOrderByNameAsc();
+}
