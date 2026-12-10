@@ -1,16 +1,11 @@
 package com.myparking.api;
 
-import com.myparking.api.platform.TenantConnectionView;
-import com.myparking.api.tenancy.TenantRegistry;
-import com.myparking.api.tenancy.crypto.CredentialCipher;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -24,12 +19,6 @@ class UnitIT extends AbstractIntegrationTest {
 
     private static final String UNIT_A = "unit-a";
     private static final String UNIT_B = "unit-b";
-
-    @Autowired
-    private TenantRegistry registry;
-
-    @Autowired
-    private CredentialCipher cipher;
 
     @BeforeAll
     void createTenantsAndOneUnit() {
@@ -100,9 +89,7 @@ class UnitIT extends AbstractIntegrationTest {
      */
     @Test
     void theDatabaseItselfRefusesTheSameNameInAnyCase() throws Exception {
-        TenantConnectionView a = registry.findConnection(UNIT_A).orElseThrow();
-        try (Connection db = DriverManager.getConnection(a.jdbcUrl(), a.dbUsername(),
-                cipher.decrypt(a.dbPasswordEncrypted(), a.slug()))) {
+        try (Connection db = tenantDatabase(UNIT_A)) {
             assertThatThrownBy(() -> db.createStatement().executeUpdate("""
                     insert into unit (name, address, city, state, created_at, updated_at)
                     values ('cEnTrO', 'Rua XV, 100', 'Joinville', 'SC', now(), now())"""))

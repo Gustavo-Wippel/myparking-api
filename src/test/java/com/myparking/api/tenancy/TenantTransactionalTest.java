@@ -1,5 +1,7 @@
 package com.myparking.api.tenancy;
 
+import com.myparking.api.tenant.pricing.PriceTableService;
+import com.myparking.api.tenant.pricing.dto.PriceTableRequest;
 import com.myparking.api.tenant.unit.UnitService;
 import com.myparking.api.tenant.unit.dto.UnitRequest;
 import org.junit.jupiter.api.Test;
@@ -30,6 +32,14 @@ class TenantTransactionalTest {
         assertThat(create.isReadOnly()).isFalse();
         assertThat(update.getQualifier()).isEqualTo("tenantTransactionManager");
         assertThat(update.isReadOnly()).isFalse();
+
+        TransactionAttribute replaceTable = attributeOf(PriceTableService.class, "replace", long.class,
+                PriceTableRequest.class);
+        TransactionAttribute currentTable = attributeOf(PriceTableService.class, "current", long.class);
+        assertThat(replaceTable.getQualifier()).isEqualTo("tenantTransactionManager");
+        assertThat(replaceTable.isReadOnly()).isFalse();
+        assertThat(currentTable.getQualifier()).isEqualTo("tenantTransactionManager");
+        assertThat(currentTable.isReadOnly()).isTrue();
     }
 
     @Test
@@ -44,8 +54,13 @@ class TenantTransactionalTest {
     }
 
     private TransactionAttribute attributeOf(String method, Class<?>... parameters) throws Exception {
+        return attributeOf(UnitService.class, method, parameters);
+    }
+
+    private TransactionAttribute attributeOf(Class<?> service, String method, Class<?>... parameters)
+            throws Exception {
         TransactionAttribute attribute = source.getTransactionAttribute(
-                UnitService.class.getMethod(method, parameters), UnitService.class);
+                service.getMethod(method, parameters), service);
         assertThat(attribute).as("%s precisa de transação", method).isNotNull();
         return attribute;
     }

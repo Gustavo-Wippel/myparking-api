@@ -1,6 +1,10 @@
 package com.myparking.api;
 
+import com.myparking.api.platform.TenantConnectionView;
 import com.myparking.api.tenancy.TenantContext;
+import com.myparking.api.tenancy.TenantRegistry;
+import com.myparking.api.tenancy.crypto.CredentialCipher;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -17,6 +21,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -115,6 +122,22 @@ abstract class AbstractIntegrationTest {
     private int port;
 
     private RestClient client;
+
+    @Autowired
+    private TenantRegistry registry;
+
+    @Autowired
+    private CredentialCipher cipher;
+
+    /**
+     * Uma conexão JDBC direta ao banco da Empresa, com o login dela, sem a API no caminho: para conferir
+     * o que ficou gravado e o que as próprias restrições do banco recusam.
+     */
+    Connection tenantDatabase(String slug) throws SQLException {
+        TenantConnectionView tenant = registry.findConnection(slug).orElseThrow();
+        return DriverManager.getConnection(tenant.jdbcUrl(), tenant.dbUsername(),
+                cipher.decrypt(tenant.dbPasswordEncrypted(), tenant.slug()));
+    }
 
     /** Cria uma Empresa pelo fluxo real (banco, login, migrations, senha cifrada) e confere que ficou ACTIVE. */
     void createTenant(String name, String slug, String cnpj) {

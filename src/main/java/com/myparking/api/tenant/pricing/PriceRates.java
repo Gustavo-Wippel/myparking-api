@@ -1,5 +1,7 @@
 package com.myparking.api.tenant.pricing;
 
+import jakarta.persistence.Embeddable;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
@@ -16,12 +18,17 @@ import java.util.Objects;
  * <p>Dinheiro em reais com duas casas, sem arredondamento (ADR 0009): {@code 10} e {@code 10.000} viram
  * {@code 10.00}; {@code 10.005} é recusado, porque guardá-lo exigiria arredondar.
  *
+ * <p>{@code @Embeddable}: na T3.2, a versão da Tabela de preços guarda dois destes (carro e moto) nas
+ * próprias colunas. O Hibernate monta o record pelo construtor, então as checagens acima também valem
+ * para o que é lido do banco.
+ *
  * @param toleranceMinutes Tolerância: até quanto tempo a Estadia não é cobrada, de 0 a 1.440
  * @param firstHourPrice   valor da primeira hora (60 minutos, sempre)
  * @param fractionMinutes  duração da Fração, de 1 a 1.440
  * @param fractionPrice    valor de cada Fração começada depois da primeira hora
  * @param dailyCap         Teto diário: o máximo a cada 24 horas, nunca menor que a primeira hora
  */
+@Embeddable
 public record PriceRates(int toleranceMinutes, BigDecimal firstHourPrice, int fractionMinutes,
                          BigDecimal fractionPrice, BigDecimal dailyCap) {
 
