@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Positive;
 //TODO: Inserir multi-idioma
 public record ParkingCheckinRequest(
         @NotNull(message = "Marca é obrigatória")
-        @Positive
+        @Positive(message = "Marca deve ser um identificador positivo")
         Integer brandId,
 
         @NotBlank(message = "Modelo é obrigatório")

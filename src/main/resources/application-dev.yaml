@@ -1,0 +1,30 @@
+# Perfil `dev`: desenvolvimento local com o docker-compose.yml.
+# Ativado pelo `./mvnw spring-boot:run` (configurado no pom.xml) ou pelo campo
+# "Active profiles" da run configuration da IDE.
+spring:
+  config:
+    # Lê o .env da raiz do projeto como um arquivo .properties: o mesmo arquivo que o
+    # Docker Compose usa, para as senhas da API e dos containers nunca divergirem.
+    # `optional:` evita erro se o arquivo não existir; nesse caso, a falta de
+    # AUTH_DB_PASSWORD derruba a API do mesmo jeito, com uma mensagem clara.
+    import: optional:file:.env[.properties]
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/autenticador
+
+myparking:
+  provisioning:
+    # O postgres-tenants do docker-compose.yml.
+    host: localhost
+    port: 5433
+
+logging:
+  structured:
+    format:
+      # Vazio desliga o JSON: no terminal, texto é mais fácil de ler (D14).
+      console: ""
+  pattern:
+    # Encaixado pelo Boot logo depois do nome da thread em cada linha de texto.
+    # %X{requestId:-} e %X{tenant:-} leem o MDC; o ":-" evita imprimir "null" quando não há valor
+    # (fora de uma requisição, ou numa rota sem Empresa).
+    correlation: "[%X{requestId:-}] [%X{tenant:-}] "

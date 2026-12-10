@@ -1,5 +1,72 @@
+# Configuração COMUM a todos os ambientes.
+# O que muda por ambiente fica em application-<perfil>.yaml ou em variáveis de ambiente.
+# Segredos nunca ficam aqui: só referências a variáveis (ADR 0004).
 spring:
+  application:
+    name: myparking-api
+
+  # Datasource padrão: servidor do AUTENTICADOR (montado em shared/config/AuthDataSourceConfig).
+  # As conexões das Empresas NÃO ficam aqui: serão lidas do cadastro de Empresas no autenticador.
+  # A URL não tem valor comum: cada ambiente define a sua (no dev, em application-dev.yaml;
+  # fora dele, pela variável SPRING_DATASOURCE_URL). Sem ela, a API não sobe.
   datasource:
-    url: jdbc:postgresql://localhost:5432/myparking
-    username: postgres
-    password: postgres
+    username: parking_auth_app
+    # Sem valor padrão de propósito: nenhuma senha de desenvolvimento pode valer em outro ambiente.
+    # O Spring Boot não falha sozinho com um placeholder sem valor (o texto vira a senha literal),
+    # mas o Flyway conecta na inicialização, então uma senha ausente ou errada derruba o boot.
+    password: ${AUTH_DB_PASSWORD}
+    hikari:
+      # Aparece nos logs e nas métricas; os pools das Empresas serão "tenant-<slug>".
+      pool-name: auth
+      # Espera máxima por uma conexão, em milissegundos. O padrão do Hikari é 30 s: com
+      # o autenticador fora do ar, toda requisição ficaria pendurada 30 s (visto na T3.2). 5 s é o
+      # mesmo valor dos pools das Empresas (T3.3).
+      connection-timeout: 5000
+
+  jpa:
+    # Desliga o "Open Session in View": sem ele, a conexão não fica presa durante a requisição
+    # inteira (inclusive na serialização do JSON). Para o multi-tenant, também evita abrir uma
+    # conexão antes de a Empresa ser definida.
+    open-in-view: false
+    hibernate:
+      # Quem cria e altera tabelas é o Flyway; o Hibernate só confere se as entidades batem com o banco.
+      ddl-auto: validate
+
+  data:
+    web:
+      pageable:
+        # Teto do ?size= nas listas paginadas: acima dele, o Spring usa o teto (sem erro).
+        # O padrão do Spring é 2000, alto demais para uma resposta só.
+        max-page-size: 100
+
+  flyway:
+    # Migrations do autenticador; as das Empresas ficarão em db/migration/tenant (rodadas pela API).
+    locations: classpath:db/migration/autenticador
+
+myparking:
+  crypto:
+    # Chave AES-256 (Base64 de 32 bytes) das senhas dos bancos das Empresas. Sem valor padrão:
+    # o CredentialCipher valida na inicialização e a API não sobe sem uma chave válida.
+    tenant-credentials-key: ${TENANT_CREDENTIALS_KEY}
+  platform:
+    # Chave provisória de /platform/** (header X-Platform-Key) até o login do Admin da plataforma.
+    # Sem ela, ou com menos de 32 caracteres, a API não sobe.
+    key: ${PLATFORM_KEY}
+  provisioning:
+    # Servidor das Empresas e o login que cria bancos e logins (ADR 0004). O host e a porta
+    # mudam por ambiente (no dev, em application-dev.yaml; fora dele, MYPARKING_PROVISIONING_HOST
+    # e MYPARKING_PROVISIONING_PORT). Sem eles, a API não sobe.
+    admin-database: postgres
+    username: parking_provisioner
+    password: ${PROVISIONER_DB_PASSWORD}
+    # Uma Empresa em PROVISIONING sem mudança há mais tempo que isto é dada como interrompida
+    # e o reprocess a aceita (T2.6). Mínimo: 5 minutos (a API não sobe com menos).
+    stale-after: 10m
+
+logging:
+  structured:
+    format:
+      # Fora do dev, cada linha de log é um JSON no esquema ECS (Elastic Common Schema), lido
+      # sem configuração extra pelas ferramentas de log. O MDC (requestId e, depois, tenant)
+      # vira campo do JSON. No dev, application-dev.yaml volta para o texto legível.
+      console: ecs

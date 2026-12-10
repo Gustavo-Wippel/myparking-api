@@ -1,10 +1,55 @@
+# Simula um ambiente de produção com dois servidores de banco independentes.
+#
+#  postgres-auth    -> servidor do AUTENTICADOR (usuários, tenants e dados de conexão de cada tenant)
+#  postgres-tenants -> servidor dos CLIENTES (um banco por tenant)
+#
+# Cada container tem host, porta, credenciais e volume próprios, como seriam duas máquinas reais.
+#
+# Senhas: vêm do arquivo `.env` (veja `.env.example`). A sintaxe ${VAR:?msg} faz o
+# `docker compose` falhar na hora se a variável não existir (fail fast).
 services:
-  postgres:
+  postgres-auth:
     image: postgres:17
-    container_name: myparking-postgres
+    container_name: myparking-db-auth
     environment:
-      POSTGRES_DB: myparking
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: autenticador
+      POSTGRES_USER: auth_admin
+      POSTGRES_PASSWORD: ${AUTH_ADMIN_PASSWORD:?defina AUTH_ADMIN_PASSWORD no .env}
+      # Lida pelo script de inicialização para criar o parking_auth_app
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?defina AUTH_DB_PASSWORD no .env}
     ports:
       - "5432:5432"
+    volumes:
+      - auth-data:/var/lib/postgresql/data
+      # Scripts executados apenas na primeira inicialização (volume vazio)
+      - ./docker/postgres-auth/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auth_admin -d autenticador"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres-tenants:
+    image: postgres:17
+    container_name: myparking-db-tenants
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: tenants_admin
+      POSTGRES_PASSWORD: ${TENANTS_ADMIN_PASSWORD:?defina TENANTS_ADMIN_PASSWORD no .env}
+      # Lida pelo script de inicialização para criar o parking_provisioner
+      PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?defina PROVISIONER_DB_PASSWORD no .env}
+    ports:
+      - "5433:5432"
+    volumes:
+      - tenants-data:/var/lib/postgresql/data
+      # Scripts executados apenas na primeira inicialização (volume vazio)
+      - ./docker/postgres-tenants/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tenants_admin -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  auth-data:
+  tenants-data:

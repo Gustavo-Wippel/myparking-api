@@ -46,21 +46,47 @@
 			<scope>test</scope>
 		</dependency>
 
+        <!-- Testcontainers (T6.1): Postgres descartável no Docker, dentro do teste de integração.
+             As versões vêm do Spring Boot (BOM do Testcontainers 2.x). -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-jdbc</artifactId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-postgresql</artifactId>
+            <scope>test</scope>
         </dependency>
 
+        <!-- JPA (Hibernate) + Spring Data JPA. Já inclui o starter de JDBC e o HikariCP. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!-- Flyway. No Boot 4 a autoconfiguração fica no módulo spring-boot-flyway,
+             trazido por este starter: só o flyway-core NÃO ativa as migrations. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
+        </dependency>
+        <!-- Suporte do Flyway ao PostgreSQL (separado do core desde o Flyway 10). -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
+
+        <!-- Escopo compile (padrão), e não runtime: o provisionador usa a interface PGConnection
+             para enviar a senha dos logins das Empresas já em hash SCRAM (decisão da T2.4b). -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.jetbrains</groupId>
-            <artifactId>annotations</artifactId>
-            <version>RELEASE</version>
-            <scope>compile</scope>
         </dependency>
 
     </dependencies>
@@ -70,6 +96,19 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+				<configuration>
+					<!-- Só vale para o `./mvnw spring-boot:run` (desenvolvimento local).
+					     O .jar empacotado sobe sem perfil e exige a configuração do ambiente. -->
+					<profiles>
+						<profile>dev</profile>
+					</profiles>
+				</configuration>
+			</plugin>
+			<!-- Failsafe (T6.1): roda os testes *IT (integração, com Docker) no `./mvnw verify`.
+			     O `./mvnw test` (Surefire) continua só com os testes rápidos, sem banco. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-failsafe-plugin</artifactId>
 			</plugin>
 		</plugins>
 	</build>
