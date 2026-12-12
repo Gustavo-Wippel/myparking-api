@@ -45,4 +45,13 @@ class StayController {
     StayResponse get(@PathVariable long id) {
         return StayResponse.from(service.get(id));
     }
+
+    /**
+     * O Checkout: 200 com a Estadia encerrada, a saída e o valor. POST, e não PUT ou PATCH: é uma ação
+     * de negócio que calcula o valor, e não a troca de um campo enviado pelo cliente.
+     */
+    @PostMapping("/stays/{id}/checkout")
+    StayResponse checkOut(@PathVariable long id) {
+        return StayResponse.from(service.checkOut(id));
+    }
 }

@@ -17,6 +17,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
@@ -85,6 +86,26 @@ public class Stay {
 
     public boolean isOpen() {
         return checkOutAt == null;
+    }
+
+    /**
+     * O Checkout (RF-07): grava a saída e o valor, calculado com a versão da Tabela de preços do
+     * Check-in (RN-09) e os valores do tipo do veículo (RN-12).
+     *
+     * <p>Saída antes da entrada (RN-18, D33): acontece quando o Check-in e o Checkout rodam em
+     * servidores com relógios diferentes. A saída é gravada igual à entrada (duração zero), e quem chama
+     * registra o WARN.
+     *
+     * @throws StayAlreadyClosedException se a Estadia já teve Checkout (RN-14)
+     */
+    public void checkOut(Instant now) {
+        Objects.requireNonNull(now);
+        if (!isOpen()) {
+            throw new StayAlreadyClosedException();
+        }
+        Instant out = now.isBefore(checkInAt) ? checkInAt : now;
+        this.amount = priceTableVersion.ratesFor(vehicleType).priceFor(Duration.between(checkInAt, out));
+        this.checkOutAt = out;
     }
 
     public Long getId() {

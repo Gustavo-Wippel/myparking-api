@@ -52,6 +52,9 @@ class TenantTransactionalTest {
         assertThat(listOpen.isReadOnly()).isTrue();
         assertThat(getStay.getQualifier()).isEqualTo("tenantTransactionManager");
         assertThat(getStay.isReadOnly()).isTrue();
+        TransactionAttribute checkOut = attributeOf(StayService.class, "checkOut", long.class);
+        assertThat(checkOut.getQualifier()).isEqualTo("tenantTransactionManager");
+        assertThat(checkOut.isReadOnly()).isFalse();
     }
 
     @Test

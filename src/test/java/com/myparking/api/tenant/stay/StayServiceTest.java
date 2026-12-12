@@ -14,6 +14,7 @@ import com.myparking.api.vehicle.VehicleType;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -142,6 +143,34 @@ class StayServiceTest {
         assertThatThrownBy(() -> service.get(9L))
                 .isInstanceOfSatisfying(StayNotFoundException.class,
                         e -> assertThat(e.getCode()).isEqualTo("STAY_NOT_FOUND"));
+    }
+
+    @Test
+    void checkOutClosesTheStayWithTheTimeOfTheClock() {
+        Stay stay = new Stay(centro, table, new LicensePlate("ABC1234"), "Fiat", "Argo", VehicleType.CAR,
+                NOW.minusSeconds(3600));
+        when(stays.findByIdForCheckout(5L)).thenReturn(Optional.of(stay));
+
+        Stay closed = service.checkOut(5L);
+
+        assertThat(closed.getCheckOutAt()).isEqualTo(NOW);
+        assertThat(closed.getAmount()).isEqualTo("10.00");
+    }
+
+    @Test
+    void aLockHeldForTooLongIsStayBusy() {
+        when(stays.findByIdForCheckout(5L)).thenThrow(new PessimisticLockingFailureException("55P03"));
+
+        assertThatThrownBy(() -> service.checkOut(5L))
+                .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.getCode()).isEqualTo("STAY_BUSY"))
+                .hasCauseInstanceOf(PessimisticLockingFailureException.class);
+    }
+
+    @Test
+    void checkOutOfAMissingStayIs404() {
+        when(stays.findByIdForCheckout(9L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.checkOut(9L)).isInstanceOf(StayNotFoundException.class);
     }
 
     /** O que o Spring entrega quando o Postgres recusa com 23505: a do Hibernate, embrulhada. */

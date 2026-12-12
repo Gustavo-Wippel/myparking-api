@@ -14,15 +14,18 @@ import com.myparking.api.vehicle.VehicleCatalog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 
 /**
- * Check-in e consultas de Estadias (RF-06, RF-08, RF-09; plano 002, T4.2). Os logs levam os ids da
- * Unidade e da Estadia, nunca a placa (D27, LGPD).
+ * Check-in, consultas e Checkout de Estadias (RF-06 a RF-09; plano 002, T4.2 a T4.4). Os logs levam
+ * os ids da Unidade e da Estadia, nunca a placa (D27, LGPD).
  */
 @Service
 public class StayService {
@@ -94,6 +97,39 @@ public class StayService {
     @TenantTransactional(readOnly = true)
     public Stay get(long stayId) {
         return stays.findById(stayId).orElseThrow(StayNotFoundException::new);
+    }
+
+    /**
+     * O Checkout (RF-07, ADR 0010). A transação é curta de propósito, porque segura a trava da linha:
+     * lê com {@code FOR UPDATE}, calcula em memória e grava. O UPDATE sai no commit (dirty checking).
+     * <ul>
+     *   <li>Estadia já encerrada, inclusive pelo outro de dois Checkouts simultâneos: {@code 409
+     *       STAY_ALREADY_CLOSED}, decidido pelo domínio.</li>
+     *   <li>Trava ocupada por mais de 3 s: {@code 409 STAY_BUSY} (D30), registrado em WARN pelo
+     *       GlobalExceptionHandler.</li>
+     *   <li>Relógio deste servidor atrás do relógio do Check-in: duração zero e WARN (RN-18).</li>
+     * </ul>
+     */
+    @TenantTransactional
+    public Stay checkOut(long stayId) {
+        Stay stay;
+        try {
+            stay = stays.findByIdForCheckout(stayId).orElseThrow(StayNotFoundException::new);
+        } catch (PessimisticLockingFailureException e) {
+            throw new ConflictException("STAY_BUSY", "A Estadia está em processamento; tente novamente.", e);
+        }
+        Instant now = clock.instant();
+        boolean clockBehind = now.isBefore(stay.getCheckInAt());
+        stay.checkOut(now);
+        if (clockBehind) {
+            log.atWarn().addKeyValue("stayId", stayId)
+                    .addKeyValue("behindBy", Duration.between(now, stay.getCheckInAt()))
+                    .log("Checkout antes do Check-in (relógios diferentes): saída gravada igual à entrada");
+        }
+        log.atInfo().addKeyValue("unitId", stay.getUnit().getId()).addKeyValue("stayId", stayId)
+                .addKeyValue("amount", stay.getAmount())
+                .log("Checkout: Estadia {}, R$ {}", stayId, stay.getAmount());
+        return stay;
     }
 
     /**

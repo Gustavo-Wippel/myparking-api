@@ -1,6 +1,7 @@
 package com.myparking.api.tenant.pricing;
 
 import com.myparking.api.tenant.unit.Unit;
+import com.myparking.api.vehicle.VehicleType;
 import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
@@ -90,5 +91,13 @@ public class PriceTableVersion {
 
     public PriceRates getMotorcycle() {
         return motorcycle;
+    }
+
+    /** Os valores que cobram este tipo de veículo: o tipo da Estadia escolhe carro ou moto. */
+    public PriceRates ratesFor(VehicleType type) {
+        return switch (type) {
+            case CAR -> car;
+            case MOTORCYCLE -> motorcycle;
+        };
     }
 }
