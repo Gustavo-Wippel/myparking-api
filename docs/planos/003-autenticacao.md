@@ -124,7 +124,7 @@ Ao fim desta fase: o **Admin** cadastra o **Gestor** de uma **Empresa**, o **Ges
   - **Aceite:** um e-mail de teste aparece no Mailpit; mandar `Host: evil.com` não muda o link. (RN-12)
   - **Verificar:** abrir `localhost:8025`
 
-- [ ] **T3.2: Cadastro do Gestor pelo Admin e o Convite**
+- [x] **T3.2: Cadastro do Gestor pelo Admin e o Convite**
   - **O que:**
     - Migration `V6__tenant_user.sql` nas **Empresas**: `tenant_user` (id igual ao do **Usuário**, nome, e-mail, **Perfil**, `active`, `platform_admin`, datas).
     - `password_token` no autenticador: hash do token, **Usuário**, finalidade (`INVITE` ou `RESET`), vencimento e uso.
@@ -412,7 +412,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     
     Cada teste usa um Admin próprio, para o bloqueio não travar o login dos outros testes.
 
-- **2026-12-14, T3.1:**
+- **2026-12-14, T3.1** (commit a6acb33):
   - O Mailpit (`axllent/mailpit:v1.35`) entrou no `docker-compose.yml` (SMTP 1025, página 8025) e nos testes, como um terceiro container do `AbstractIntegrationTest`. Os testes leem os e-mails pela API HTTP dele (`/api/v1/search` e `/api/v1/message/{ID}`, conferidos no OpenAPI do Mailpit).
   - `spring-boot-starter-mail`. As propriedades `spring.mail.*` vêm de `MAIL_HOST`, `MAIL_PORT` (587), `MAIL_USERNAME` e `MAIL_PASSWORD`.
     - STARTTLS obrigatório fora do `dev` e dos testes.
@@ -431,3 +431,33 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - O `MailIT` confere o link do front da configuração.
     - Um POST escrito à mão num socket, com `Host: evil.com` e `X-Forwarded-Host: evil.com`, não muda o link. O cliente HTTP do Java não deixa trocar o `Host`, que é um header "restrito".
   - **Verificação:** 296 testes unitários e 83 de integração verdes. No `dev`, a API sobe com o Mailpit, e a página `localhost:8025` responde. O primeiro e-mail real do `dev` vem na T3.2 (P6).
+
+- **2026-12-14, T3.2:**
+  - **Migrations:**
+    - Empresa: `V6__tenant_user.sql`. O id é o mesmo do Usuário no autenticador. Tem CHECKs de nome, e-mail em minúsculas e Perfil (`MANAGER`, `OPERATOR`, `CONSULTANT`), e um índice único no e-mail.
+    - Autenticador: `V4__password_token.sql`. Tem um id próprio, o hash SHA-256 do token (único, 32 bytes), a finalidade `INVITE` ou `RESET`, o vencimento e o `used_at`, que marca o uso único.
+  - **Decisão nova:** o token tem um id próprio (UUID v7), e o hash fica como coluna única. Um `byte[]` como `@Id` do JPA compara por referência.
+  - `PasswordTokens.issue`:
+    - 32 bytes do `SecureRandom`, em Base64url;
+    - SHA-256 no banco. Hash rápido é o certo para um segredo aleatório de 256 bits (OWASP); o Argon2 é para senhas escolhidas por pessoas;
+    - emitir um novo token marca os anteriores da mesma finalidade como usados, e assim o reenvio invalida o link anterior.
+  - `UserRegistrationService` segue a ordem da RN-19:
+    1. confere o e-mail no autenticador;
+    2. grava no banco da Empresa com `TenantContext.callAs(slug, ...)`, um método novo que não troca de uma Empresa para outra na mesma thread;
+    3. grava Usuário, Vínculo e token numa transação do autenticador, com `TransactionTemplate`, porque o `@Transactional` não vale numa chamada dentro do mesmo bean;
+    4. envia o Convite.
+    
+    Tudo dentro do tempo mínimo. Ele já serve para o Gestor cadastrar Operadores (T5.4).
+  - **Decisão nova:** se o e-mail do Convite falhar, a resposta é `503 INVITE_NOT_SENT`, dizendo que o cadastro foi feito e que é preciso reenviar o Convite. O reenvio chega na T5.4, e o Admin também poderá fazê-lo com os poderes de Gestor (RN-16).
+  - **E-mail já usado:**
+    - a `ConcealedConflictException` responde exatamente como um `500` inesperado;
+    - o `GlobalExceptionHandler` registra `WARN` sem stack trace, com o motivo e o id do Usuário, nunca o e-mail;
+    - também vale para o e-mail do Admin.
+  - Uma Empresa que não está ACTIVE dá `409 TENANT_STATUS_CONFLICT`.
+  - **Testes:** o `ManagerRegistrationIT` tem 6 testes. Um deles simula a falha no meio com um gatilho no `app_user` do autenticador, criado pelo dono das tabelas: o banco da Empresa grava e o autenticador recusa. A nova tentativa reaproveita o mesmo id, sem duplicar nada.
+  - **Achado:** o `LoginIT` exigia `Max-Age=14400` exato. Com o tempo mínimo da T2.4, o relógio às vezes vira um segundo entre criar a Sessão e montar o cookie. O teste passou a aceitar de 14390 a 14400; o cookie continua vencendo junto com a Sessão.
+  - **Verificação:**
+    - 300 testes unitários (o `TenantContextTest` é novo) e 89 de integração verdes;
+    - no `dev`: a V4 foi aplicada no autenticador e a V6 nas Empresas; o cadastro de um Gestor na `demo-b` deu 201, e o Convite chegou ao Mailpit; o mesmo e-mail de novo deu 500, com o `WARN` sem stack trace.
+    
+    O Gestor "Gestor Dev" ficou no banco do `dev`, com o Convite pendente.

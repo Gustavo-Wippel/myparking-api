@@ -1,15 +1,21 @@
 package com.myparking.api.platform;
 
+import com.myparking.api.platform.auth.UserRegistrationService;
 import com.myparking.api.platform.dto.CreateTenantRequest;
 import com.myparking.api.platform.dto.ReactivateTenantRequest;
+import com.myparking.api.platform.dto.RegisterManagerRequest;
+import com.myparking.api.platform.dto.RegisteredUserResponse;
 import com.myparking.api.platform.dto.SuspendTenantRequest;
 import com.myparking.api.platform.dto.TenantDetailResponse;
 import com.myparking.api.platform.dto.TenantResponse;
+import com.myparking.api.tenant.user.TenantRole;
+import com.myparking.api.tenant.user.TenantUser;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -19,6 +25,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -38,10 +45,13 @@ public class PlatformTenantController {
     private final TenantProvisioningService provisioningService;
     private final TenantQueryService queryService;
     private final TenantLifecycleService lifecycleService;
+    private final UserRegistrationService registrations;
 
     public PlatformTenantController(TenantProvisioningService provisioningService,
                                     TenantQueryService queryService,
-                                    TenantLifecycleService lifecycleService) {
+                                    TenantLifecycleService lifecycleService,
+                                    UserRegistrationService registrations) {
+        this.registrations = registrations;
         this.provisioningService = provisioningService;
         this.queryService = queryService;
         this.lifecycleService = lifecycleService;
@@ -107,6 +117,26 @@ public class PlatformTenantController {
     @GetMapping("/{id}")
     public TenantDetailResponse get(@PathVariable UUID id) {
         return TenantDetailResponse.from(queryService.get(id));
+    }
+
+    /**
+     * O primeiro Gestor da Empresa (RF-07), que recebe um Convite por e-mail. A Empresa precisa estar
+     * ACTIVE: o cadastro dele vai para o banco dela. Um e-mail já usado na plataforma responde {@code 500},
+     * sem dizer por quê (RN-11, ADR 0015).
+     */
+    @PostMapping("/{id}/managers")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RegisteredUserResponse registerManager(@PathVariable UUID id,
+                                                  @Valid @RequestBody RegisterManagerRequest request,
+                                                  @AuthenticationPrincipal Jwt admin) {
+        Tenant tenant = queryService.get(id);
+        if (tenant.getStatus() != TenantStatus.ACTIVE) {
+            throw new TenantStatusConflictException("A Empresa precisa estar ativa para receber um Gestor.");
+        }
+        TenantUser manager = registrations.register(
+                new UserRegistrationService.TenantRef(tenant.getId(), tenant.getSlug(), tenant.getName()),
+                request.name(), request.email(), TenantRole.MANAGER, idOf(admin));
+        return RegisteredUserResponse.of(manager);
     }
 
     /** O id do Admin da Sessão: o {@code sub} do JWT. */

@@ -70,6 +70,16 @@ public class User {
     }
 
     /**
+     * Um Usuário convidado (RN-11): ainda sem senha, que ele mesmo define pelo link do Convite. O id vem
+     * do cadastro na Empresa, gravado antes (RN-19), para os dois bancos falarem do mesmo Usuário.
+     */
+    public static User invited(UUID id, String email) {
+        User user = new User(email, null, false);
+        user.id = Objects.requireNonNull(id);
+        return user;
+    }
+
+    /**
      * RN-01: o e-mail é comparado sem diferenciar maiúsculas. Normalizar ao gravar e ao buscar faz o
      * índice único simples valer como "sem diferenciar maiúsculas" (a CHECK do banco confere).
      * {@link Locale#ROOT}: com o locale do servidor, um "I" num servidor turco viraria "ı".

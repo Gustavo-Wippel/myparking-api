@@ -29,8 +29,10 @@ class LoginIT extends AbstractIntegrationTest {
 
         String setCookie = reply.headers().get(HttpHeaders.SET_COOKIE).stream()
                 .filter(cookie -> cookie.startsWith(SessionCookie.NAME)).findFirst().orElseThrow();
+        // Max-Age = o que falta até o fim da Sessão (4 h), contado na hora da resposta: o tempo mínimo de
+        // resposta (T2.4) pode fazer o relógio virar um segundo entre a criação da Sessão e o cookie.
         assertThat(setCookie).startsWith(SessionCookie.NAME + "=eyJ")
-                .contains("Path=/").contains("Max-Age=14400").contains("Secure").contains("HttpOnly")
+                .contains("Path=/").containsPattern("Max-Age=143(9[0-9])|Max-Age=14400").contains("Secure").contains("HttpOnly")
                 .contains("SameSite=Strict").doesNotContain("Domain");
 
         String payload = new String(Base64.getUrlDecoder().decode(tokenOf(reply).split("\\.")[1]),

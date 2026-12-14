@@ -129,6 +129,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return null;
     }
 
+    /** Um 500 de propósito (ConcealedConflictException): a mesma resposta de um erro inesperado. */
+    @ExceptionHandler(ConcealedConflictException.class)
+    public ResponseEntity<Object> handleConcealed(ConcealedConflictException ex, WebRequest request) {
+        return handleExceptionInternal(ex, internalError(), new HttpHeaders(), HttpStatus.INTERNAL_SERVER_ERROR,
+                request);
+    }
+
     /**
      * Qualquer exceção que ninguém previu. O {@code @ExceptionHandler} mais específico sempre vence,
      * então este só pega o que não tem tratamento próprio (nosso ou do Spring).
@@ -142,10 +149,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (unavailable != null) {
             return handleUnavailable(unavailable, request);
         }
+        return handleExceptionInternal(ex, internalError(), new HttpHeaders(), HttpStatus.INTERNAL_SERVER_ERROR,
+                request);
+    }
+
+    private static ProblemDetail internalError() {
         ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
                 "Erro interno inesperado. Informe o requestId ao suporte.");
         body.setProperty(CODE, "INTERNAL_ERROR");
-        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.INTERNAL_SERVER_ERROR, request);
+        return body;
     }
 
     /** Funil por onde passam todas as respostas de erro: completa o ProblemDetail e faz o log. */
@@ -175,6 +187,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static void logError(Exception ex, ProblemDetail problem, HttpStatusCode status) {
         Object code = problem.getProperties().get(CODE);
+        if (ex instanceof ConcealedConflictException) {
+            // Não é bug: WARN, sem stack trace (veja a ConcealedConflictException).
+            log.warn("{} {} (conflito respondido como erro interno, ADR 0015): {}", status.value(), code,
+                    ex.getMessage());
+            return;
+        }
         if (status.value() == HttpStatus.INTERNAL_SERVER_ERROR.value()) {
             log.error("{} {}: {}", status.value(), code, ex.getMessage(), ex);
             return;
