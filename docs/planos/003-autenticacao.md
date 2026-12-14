@@ -1,0 +1,299 @@
+# Plano 003: Autenticação, Sessões e Perfis (JWT)
+
+- **Análise:** [003](../analises/003-autenticacao.md)
+- **ADRs:** [0011](../decisoes/0011-jwt-com-sessao-no-banco.md), [0012](../decisoes/0012-jwt-em-cookie-httponly.md), [0013](../decisoes/0013-autenticador-so-autentica.md), [0014](../decisoes/0014-admin-com-acesso-a-todas-as-empresas.md), [0015](../decisoes/0015-nao-revelar-se-um-email-existe.md), [0016](../decisoes/0016-senhas-argon2id-e-regras.md); continuam valendo [0002](../decisoes/0002-roteamento-sem-fallback.md) (sem banco padrão), [0004](../decisoes/0004-menor-privilegio-nos-bancos.md) (menor privilégio) e [0005](../decisoes/0005-respostas-de-erro-de-empresa.md) (`ProblemDetail`)
+- **Status:** em andamento
+
+> Convenção: cada tarefa inclui os próprios logs, o próprio tratamento de erros (`ProblemDetail`) e os próprios testes; nada disso fica para o fim. Nenhum log grava senha, JWT, token de **Convite** ou de redefinição, nem o e-mail de uma tentativa com e-mail inexistente (análise 003, seção 5).
+>
+> **Transição:** o header `X-Tenant-ID` continua funcionando até a Fase 4, quando o JWT o substitui. Assim cada fase entrega a API funcionando, e os testes existentes migram de uma vez só (T4.3).
+
+## Decisões tomadas no planejamento
+Confirmadas pelo Gustavo em 2026-12-14 (P4: `@PreAuthorize`; P5: BouncyCastle). Ele também autorizou implementar o plano inteiro sem perguntar a cada tarefa; decisões novas que surgirem ficam no registro de implementação, para revisão.
+
+- **P1: pacotes.** Segue a regra do plano 002 ("o pacote diz em qual banco a entidade vive"):
+  - `platform.auth`: **Usuário**, **Vínculo** (a existência), **Sessão**, tokens de **Convite** e de redefinição, tíquete de login e contagem do bloqueio. Ficam no autenticador, porque a unidade de persistência do autenticador já varre `platform` (`AuthDataSourceConfig`).
+  - `tenant.user`: o cadastro do **Usuário** na **Empresa** (nome, **Perfil**, ativo) e a atribuição **Operador**↔**Unidade**.
+  - `shared.security`: a configuração do Spring Security, o JWT, o leitor do cookie e o validador da **Sessão**.
+- **P2: tabelas.**
+  - Cada tarefa traz a migration das suas tabelas. Autenticador: `V2__auth.sql` (`app_user`, já que `user` é palavra reservada no Postgres; `membership`; `user_session`; `tenant_status_history.changed_by`), `V3__login_failure.sql`, `V4__password_token.sql` (**Convite** e redefinição, com a finalidade numa coluna), `V5__password_reset_request.sql` e `V6__login_ticket.sql`. As contagens guardam o hash do e-mail.
+  - **Empresa:** `V6__tenant_user.sql` (`tenant_user`, com o id igual ao do **Usuário** no autenticador, gerado pela API como UUID v7), `V7__operator_unit.sql` e `V8__stay_by.sql` (`check_in_by` e `check_out_by` na `stay`).
+- **P3: rotas.**
+  - `POST /auth/login`, `POST /auth/login/tenant` (o segundo passo), `POST /auth/logout`, `GET /auth/me`
+  - `PUT /auth/password`, `POST /auth/password-reset`, `POST /auth/password-reset/confirm` (serve também ao **Convite**)
+  - `POST /platform/tenants/{id}/managers` (o **Admin** cadastra um **Gestor**)
+  - `GET /users`, `POST /users`, `PUT /users/{id}/role`, `DELETE /users/{id}/membership`, `PUT /users/{id}/units`, `POST /users/{id}/invitation` (reenviar)
+- **P4: como a matriz de permissões é aplicada.**
+  - Por **Perfil** (quem pode o quê): `@PreAuthorize` nos controllers, com os papéis do JWT. A regra fica ao lado do endpoint.
+  - Por **Unidade** (o **Operador**): no service, porque depende do banco; a **Unidade** alheia responde `404` (RN-15).
+  - A alternativa, regras por URL na `SecurityFilterChain`, centraliza tudo num arquivo, mas afasta a regra do endpoint e repete os caminhos.
+- **P5: Argon2 pelo BouncyCastle.** O `Argon2PasswordEncoder` é a implementação mais antiga e documentada do Spring Security. A alternativa com o Password4j é nova no Spring Security 7.
+- **P6: no `dev`, os Gestores das Empresas de demonstração nascem por Convite.** O `DemoTenantsInitializer` cadastra um **Gestor** em cada uma, e o link chega ao Mailpit. Assim o fluxo real fica demonstrado e ninguém define a senha de outro, nem no `dev`.
+- **P7: o `TenantFilter` entra na cadeia do Spring Security**, depois da autenticação (`addFilterAfter`), e deixa de ser um filtro solto com `@Order(HIGHEST_PRECEDENCE + 20)`. Hoje ele roda **antes** da cadeia do Spring Security, que fica na ordem `-100`. O `RequestIdFilter` continua o primeiro de todos.
+
+## Fase 1: Fundamentos
+Ao fim desta fase: o Spring Security está na API sem mudar o comportamento atual, as senhas têm hash e regras, e o primeiro **Admin** existe no autenticador.
+
+- [ ] **T1.1: Spring Security sem mudar o comportamento**
+  - **O que:**
+    - Dependências `spring-boot-starter-security` e `spring-boot-starter-oauth2-resource-server`.
+    - Uma `SecurityFilterChain` que, por enquanto, libera tudo e desliga a sessão HTTP do Spring (`STATELESS`), para a API seguir igual: o `X-Tenant-ID` e a `X-Platform-Key` continuam valendo.
+    - A chave HS256 lida de variável de ambiente (`JWT_SECRET`, Base64 de 32 bytes ou mais), validada na subida: a API não sobe sem ela ou com menos de 256 bits (RFC 8725).
+  - **Arquivos:** `pom.xml`, `shared/security/SecurityConfig.java`, `shared/security/JwtProperties.java`, `application.yaml`, `.env` de exemplo, testes
+  - **Conceito:** a cadeia de filtros do Spring Security (`DelegatingFilterProxy`, `SecurityFilterChain`, a ordem `-100` em relação aos nossos filtros); por que adicionar o starter tranca tudo por padrão.
+  - **Aceite:** todos os testes existentes passam sem mudança; a API não sobe sem `JWT_SECRET` ou com uma chave curta. (base para a ADR 0011)
+  - **Verificar:** `./mvnw verify`; subir sem `JWT_SECRET` e ver a mensagem de erro
+
+- [ ] **T1.2: Hash e regras de senha**
+  - **O que:**
+    - `PasswordEncoder` como `DelegatingPasswordEncoder` com o Argon2id por padrão (BouncyCastle, P5), nos parâmetros mínimos do OWASP ou acima.
+    - `PasswordPolicy`: 15 a 64 caracteres, pelo menos uma maiúscula, um número e um caractere especial, espaços e acentos aceitos, fora da lista de senhas comuns (`common-passwords.txt`, carregada uma vez). Os erros vêm todos de uma vez, como no **Catálogo de veículos**.
+  - **Arquivos:** `pom.xml`, `shared/security/PasswordConfig.java`, `platform/auth/PasswordPolicy.java`, `resources/common-passwords.txt`, testes
+  - **Conceito:** hash lento e *memory-hard*; *salt*; o prefixo `{argon2}`, que permite trocar de algoritmo depois; o desvio consciente do NIST (ADR 0016); contar caracteres por *code point*, não por `char` (um acento ou emoji não pode contar dois).
+  - **Aceite:** o hash começa com `{argon2}`; a mesma senha gera hashes diferentes; `matches` confere; as regras recusam cada caso com a mensagem certa, inclusive 14 e 65 caracteres e uma senha da lista. (RN-13, ADR 0016)
+  - **Verificar:** `./mvnw test`
+
+- [ ] **T1.3: Usuários no autenticador e o primeiro Admin**
+  - **O que:**
+    - Migration `V2__auth.sql` com `app_user` (id UUID v7, e-mail com índice único sobre `lower(email)`, hash da senha que pode ser nulo até o **Convite** ser aceito, `platform_admin`, datas), `membership` (`user_id`, `tenant_id`, par único) e `user_session` (id, `user_id`, `tenant_id` que pode ser nulo, `created_at`, `expires_at`, `revoked_at`, motivo); `tenant_status_history.changed_by` com chave estrangeira para `app_user`, nula nas linhas antigas.
+    - Entidades e repositórios em `platform.auth`.
+    - `AdminBootstrap`: na subida, se não existir nenhum **Admin**, cria um com `ADMIN_EMAIL` e `ADMIN_PASSWORD`, que precisam passar pela `PasswordPolicy`. Log `INFO` sem a senha.
+  - **Arquivos:** `db/migration/autenticador/V2__auth.sql`, `platform/auth/*`, `application.yaml`, testes
+  - **Conceito:** `user` como palavra reservada; índice único de expressão para e-mail sem diferenciar maiúsculas (o mesmo recurso da **Unidade**); o problema do *bootstrap*.
+  - **Aceite:** a V2 roda no autenticador; a primeira subida cria o **Admin** e as seguintes não criam outro; uma senha fraca em `ADMIN_PASSWORD` impede a subida; `A@x.com` e `a@x.com` não coexistem. (RF-14, RN-01, RN-18)
+  - **Verificar:** `./mvnw verify`; `psql` no autenticador: `select email, platform_admin from app_user`
+
+## Fase 2: Login do Admin e Sessão
+Ao fim desta fase: o **Admin** entra com e-mail e senha e administra as **Empresas** pela **Sessão**; a `X-Platform-Key` deixa de existir.
+
+- [ ] **T2.1: Login e emissão do JWT**
+  - **O que:**
+    - `POST /auth/login` (por enquanto só para o **Admin**, numa **Sessão** "Plataforma"): confere e-mail e senha pelo `DaoAuthenticationProvider` do Spring, que calcula um hash falso quando o e-mail não existe; grava a `user_session` (vence em 4 horas); emite o JWT com o `NimbusJwtEncoder` (HS256; `sub`, `sid`, `role`, `iss`, `aud`, `exp` igual ao vencimento da **Sessão**); devolve o cookie `HttpOnly`, `Secure`, `SameSite=Strict`, com `Max-Age` de 4 horas.
+    - Toda falha: `401 INVALID_CREDENTIALS`, "E-mail ou senha incorretos.".
+    - `/auth/**` entra nas rotas sem **Empresa** do `TenantFilter`.
+  - **Arquivos:** `platform/auth/LoginService.java`, `platform/auth/AuthController.java`, `shared/security/JwtIssuer.java`, `tenancy/TenantFilter.java`, testes
+  - **Conceito:** a anatomia do JWT (cabeçalho, *claims*, assinatura) e por que assinado não é cifrado; os atributos do cookie.
+  - **Aceite:** o login certo cria uma linha em `user_session` e devolve o cookie; o token decodificado (por exemplo, no jwt.io) mostra as *claims* e nenhum dado sensível; senha errada e e-mail inexistente dão a mesma resposta. (RF-01, RN-03, RN-07, ADR 0011)
+  - **Verificar:** `curl -i -c cookies.txt -X POST localhost:8080/auth/login -H 'Content-Type: application/json' -d '{"email":"...","password":"..."}'`
+
+- [ ] **T2.2: Validação do token e da Sessão; logout e "quem sou eu"**
+  - **O que:**
+    - O *Resource Server* do Spring com o `NimbusJwtDecoder` de chave secreta: só HS256, `iss` e `aud` conferidos.
+    - Um `BearerTokenResolver` que lê o cookie.
+    - Um `OAuth2TokenValidator` que confere se a **Sessão** do `sid` está ativa (não encerrada nem vencida).
+    - `POST /auth/logout` (encerra a **Sessão** e apaga o cookie) e `GET /auth/me`.
+    - O id do **Usuário** vai para o MDC.
+    - `401 UNAUTHENTICATED` para quem não tem **Sessão**, tem **Sessão** vencida ou encerrada.
+  - **Arquivos:** `shared/security/*`, `platform/auth/SessionService.java`, `platform/auth/AuthController.java`, `shared/logging/*`, testes
+  - **Conceito:** *stateless* contra *stateful*; a "lista da portaria"; `401` contra `403`; o ataque de troca de algoritmo (`none`, ou RS256 usando a chave HS256).
+  - **Aceite:** `GET /auth/me` com o cookie devolve o **Admin**; depois do logout, o mesmo cookie dá `401`; uma **Sessão** encerrada direto no banco derruba o token **na próxima requisição**; um token com `alg: none`, com outra assinatura ou vencido dá `401`. (RF-02, RF-03, RN-07, RN-08, ADR 0011, ADR 0012)
+  - **Verificar:** o teste de integração; `curl -b cookies.txt localhost:8080/auth/me`
+
+- [ ] **T2.3: CSRF e a plataforma pela Sessão**
+  - **O que:**
+    - `csrf.spa()` do Spring Security: o cookie `XSRF-TOKEN` e o header `X-XSRF-TOKEN` nas requisições que alteram dados.
+    - `/platform/**` passa a exigir uma **Sessão** de **Admin** (`403 ACCESS_DENIED` para quem não é **Admin**).
+    - Sai o `PlatformKeyFilter`, a propriedade `myparking.platform.key` e o `PLATFORM_KEY_INVALID`.
+    - As mudanças de status de **Empresa** gravam o **Admin** em `changed_by`.
+    - Script de exemplo `docs/scripts/login.sh` (login, guardar o cookie, ler o `XSRF-TOKEN` e enviá-lo).
+  - **Arquivos:** `shared/security/SecurityConfig.java`, `shared/security/PlatformKeyFilter.java` (removido), `platform/*`, `application.yaml`, `AbstractIntegrationTest`, testes da plataforma, `docs/scripts/login.sh`
+  - **Conceito:** CSRF e por que o cookie o torna possível; `SameSite`; o padrão *double-submit* do `XSRF-TOKEN`.
+  - **Aceite:** `POST /platform/tenants` sem o header CSRF dá `403`; com ele, `201`; um `GET` não precisa do header; a suspensão grava quem a fez; nenhum teste usa a `X-Platform-Key`. (RF-13, RN-14 para a plataforma, ADR 0012, ADR 0015)
+  - **Verificar:** `./mvnw verify`; o `docs/scripts/login.sh` suspendendo uma **Empresa**
+
+- [ ] **T2.4: Bloqueio por tentativas e tempo mínimo de resposta**
+  - **O que:**
+    - `login_failure` por hash do e-mail em minúsculas (SHA-256): 5 falhas seguidas bloqueiam por 15 minutos; um login certo zera; as linhas vencidas são apagadas (na própria consulta ou numa limpeza agendada).
+    - Tempo mínimo de 200 ms no login, aplicado por um componente reutilizável (a T3.3 e a T5.1 o usam também).
+    - `WARN` na falha (com o id do **Usuário** quando o e-mail existe) e no bloqueio.
+  - **Arquivos:** `db/migration/autenticador/V3__login_failure.sql`, `platform/auth/LoginThrottle.java`, `shared/security/MinimumResponseTime.java`, testes
+  - **Conceito:** força bruta; contador por conta e não por IP; negação de serviço dirigida; ataque de tempo e por que o tempo mínimo precisa de folga.
+  - **Aceite:** a sexta tentativa dá a mesma resposta, mesmo com a senha certa; e-mail inexistente também é bloqueado; a tabela não tem nenhum e-mail em texto; as respostas de e-mail existente e inexistente levam ≥ 200 ms, e a diferença média entre elas fica abaixo de um limite definido no teste. (RN-03, RN-04, RN-05, ADR 0015)
+  - **Verificar:** o teste de integração; `psql`: `select * from login_failure`
+
+## Fase 3: Cadastro do Gestor e Convite
+Ao fim desta fase: o **Admin** cadastra o **Gestor** de uma **Empresa**, o **Gestor** define a própria senha pelo **Convite** e consegue trocá-la ou redefini-la.
+
+- [ ] **T3.1: Envio de e-mail e o Mailpit**
+  - **O que:**
+    - Mailpit no `docker-compose.yml` (SMTP 1025, página 8025).
+    - `spring-boot-starter-mail`; um `MailSender` nosso que monta o link com o endereço de `myparking.front-url`, nunca com o header `Host`.
+    - Nos testes, o Mailpit num container, lido pela API HTTP dele.
+  - **Arquivos:** `docker-compose.yml`, `pom.xml`, `application.yaml`, `application-dev.yaml`, `shared/mail/*`, `AbstractIntegrationTest`, testes
+  - **Conceito:** SMTP; *Host header injection*; por que o `dev` usa um servidor que captura os e-mails.
+  - **Aceite:** um e-mail de teste aparece no Mailpit; mandar `Host: evil.com` não muda o link. (RN-12)
+  - **Verificar:** abrir `localhost:8025`
+
+- [ ] **T3.2: Cadastro do Gestor pelo Admin e o Convite**
+  - **O que:**
+    - Migration `V6__tenant_user.sql` nas **Empresas**: `tenant_user` (id igual ao do **Usuário**, nome, e-mail, **Perfil**, `active`, `platform_admin`, datas).
+    - `password_token` no autenticador: hash do token, **Usuário**, finalidade (`INVITE` ou `RESET`), vencimento e uso.
+    - `POST /platform/tenants/{id}/managers`, com a ordem da RN-19: confere o e-mail no autenticador; grava o `tenant_user` no banco da **Empresa** (com o usuário de banco dela); grava `app_user` e `membership`; envia o **Convite** (24 horas).
+    - Os casos da RN-11: a sobra de um cadastro que falhou no meio é reaproveitada; e-mail usado dá `500` por um tratamento próprio, que **não** registra como bug.
+    - Tempo mínimo de resposta.
+  - **Arquivos:** `db/migration/tenant/V6__tenant_user.sql`, `db/migration/autenticador/V4__password_token.sql`, `tenant/user/*`, `platform/auth/*`, `platform/PlatformTenantController.java`, testes
+  - **Conceito:** dois bancos sem transação e a ordem "segura na falha"; token de uso único guardado como hash; por que o `500` daqui precisa de tratamento próprio.
+  - **Aceite:** o **Gestor** aparece nos dois bancos e o **Convite** chega ao Mailpit; com uma falha simulada entre a gravação na **Empresa** e a do autenticador, a nova tentativa dá `201` e não duplica nada; um e-mail com **Vínculo** ativo dá `500`, e o log não tem `ERROR` com *stack trace*. (RF-07, RN-11, RN-12, RN-19, ADR 0013, ADR 0015)
+  - **Verificar:** o teste de integração; Mailpit; `psql` nos dois bancos
+
+- [ ] **T3.3: Definir a senha pelo link; esqueci a senha; trocar a senha**
+  - **O que:**
+    - `POST /auth/password-reset/confirm`: token e senha nova numa única chamada; vale para **Convite** e redefinição; marca o token como usado; a redefinição encerra todas as **Sessões** do **Usuário**.
+    - `POST /auth/password-reset`: resposta sempre igual, tempo mínimo, no máximo 3 e-mails por hora por e-mail (`password_reset_request`, por hash), token de 30 minutos.
+    - `PUT /auth/password`: pede a senha atual; encerra as outras **Sessões**, menos a atual.
+    - Reenviar um **Convite** invalida o anterior (o endpoint em si entra na T5.1).
+  - **Arquivos:** `db/migration/autenticador/V5__password_reset_request.sql`, `platform/auth/*`, testes
+  - **Conceito:** as regras do *Forgot Password Cheat Sheet*; `Referrer-Policy: no-referrer` (requisito registrado para o front).
+  - **Aceite:** o token serve uma vez; vencido ou usado dá a mesma recusa; o quarto pedido na mesma hora não envia e-mail e dá a mesma resposta; um e-mail inexistente dá a mesma resposta e não envia nada; a troca encerra as outras **Sessões**. (RF-04, RF-05, RF-06, RN-05, RN-08, RN-12, RN-13)
+  - **Verificar:** o teste de integração; o fluxo pelo Mailpit com `curl`
+
+## Fase 4: Login na Empresa e o fim do header
+Ao fim desta fase: toda requisição de **Empresa** usa a **Empresa** do JWT; o `X-Tenant-ID` não existe mais em perfil nenhum.
+
+- [ ] **T4.1: Login numa Empresa**
+  - **O que:**
+    - O login lê o **Perfil** e o nome no `tenant_user` da **Empresa** e os coloca no JWT (`tenant`, `role`).
+    - Com um **Vínculo**, entra direto. Com mais de um, ou para o **Admin**, devolve as **Empresas** `ACTIVE` e um tíquete (`login_ticket`, por hash, 2 minutos, uso único); `POST /auth/login/tenant` troca o tíquete e a escolha pela **Sessão**.
+    - Senha certa numa **Empresa** suspensa dá `403 TENANT_SUSPENDED`; indisponível, `503`.
+    - Um novo login encerra a **Sessão** do cookie anterior.
+  - **Arquivos:** `db/migration/autenticador/V6__login_ticket.sql`, `platform/auth/*`, `tenant/user/*`, testes
+  - **Conceito:** o login que lê dois bancos; o tíquete como comprovante entre dois passos.
+  - **Aceite:** o **Gestor** entra direto na **Empresa** dele; o **Admin** vê a "Plataforma" e as **Empresas** `ACTIVE`; o tíquete vencido ou reusado é recusado; a suspensa dá `TENANT_SUSPENDED` só com a senha certa; o segundo login encerra a primeira **Sessão**. (RF-01, RN-03, RN-06)
+  - **Verificar:** o teste de integração; `curl` nos dois passos
+
+- [ ] **T4.2: A Empresa vem do JWT**
+  - **O que:**
+    - `JwtTenantResolver` (a **Empresa** da *claim*) no lugar do `HeaderTenantResolver` e do `NoTenantResolver`, que saem.
+    - O `TenantFilter` entra na cadeia do Spring Security, depois da autenticação (P7).
+    - Uma **Sessão** sem **Empresa** (a "Plataforma") numa rota de **Empresa** continua dando `400 TENANT_REQUIRED`.
+  - **Arquivos:** `tenancy/*`, `shared/security/SecurityConfig.java`, testes
+  - **Conceito:** a ordem dos filtros e por que errar nela quebra o isolamento em silêncio; inversão de dependência (o `TenantResolver` trocado sem mexer no `TenantFilter`).
+  - **Aceite:** um header `X-Tenant-ID` enviado de propósito é ignorado; sem **Sessão**, rota de **Empresa** dá `401`; o `TenantFilter` encontra a **Empresa** do token. (Isolamento, ADR 0011)
+  - **Verificar:** o teste de integração
+
+- [ ] **T4.3: Os testes e o dev passam a fazer login**
+  - **O que:**
+    - O `AbstractIntegrationTest` ganha o login de verdade: cria a **Empresa**, o **Gestor** (aceitando o **Convite** pelo Mailpit) e guarda o cookie e o `XSRF-TOKEN` por **Empresa**, uma vez por classe (o Argon2 e o tempo mínimo custam a cada login).
+    - Os `*IT` existentes trocam o header pelo login.
+    - O `DemoTenantsInitializer` cadastra um **Gestor** em cada **Empresa** de demonstração por **Convite** (P6).
+    - O `docs/scripts/login.sh` cobre o login na **Empresa**.
+    - `CLAUDE.md` e os comentários que citam o header são atualizados.
+  - **Arquivos:** `src/test/**`, `platform/dev/DemoTenantsInitializer.java`, `docs/scripts/login.sh`, `CLAUDE.md`
+  - **Conceito:** fixtures de teste caras e como reaproveitá-las sem acoplar testes entre si.
+  - **Aceite:** `./mvnw verify` verde, sem nenhum `X-Tenant-ID` no código; no `dev`, o fluxo **Convite** → senha → login → **Check-in** funciona por `curl`. (todos os RF já entregues, Isolamento)
+  - **Verificar:** `./mvnw verify`; `grep -r X-Tenant-ID src` vazio; o script no `dev`
+
+## Fase 5: Usuários da Empresa e Perfis
+Ao fim desta fase: o **Gestor** administra a equipe, e cada **Perfil** só faz o que a matriz permite.
+
+- [ ] **T5.1: Equipe da Empresa: cadastrar, listar e reenviar Convite**
+  - **O que:**
+    - `POST /users` (**Operador** ou **Consultor**) com os casos da RN-11 e a RN-02. O **Consultor** existente ganha o **Vínculo** sem **Convite**.
+    - `GET /users`, com o **Admin** marcado como "Admin da plataforma".
+    - `POST /users/{id}/invitation` (reenviar, invalidando o anterior).
+    - Tempo mínimo de resposta no cadastro.
+  - **Arquivos:** `tenant/user/*`, `platform/auth/*`, testes
+  - **Conceito:** a mesma ordem "segura na falha" da T3.2, agora com o **Consultor** em várias **Empresas**.
+  - **Aceite:** **Operador** novo recebe o **Convite**; **Consultor** de outra **Empresa** ganha o **Vínculo** sem **Convite** e entra com a senha dele; um **Operador** ativo de outra **Empresa** dá `500`; o reenvio invalida o link anterior. (RF-08, RF-09, RN-02, RN-11, RN-12, RN-19)
+  - **Verificar:** o teste de integração; Mailpit
+
+- [ ] **T5.2: Mudar Perfil e revogar Vínculo**
+  - **O que:**
+    - `PUT /users/{id}/role` e `DELETE /users/{id}/membership`, com a ordem da RN-19: encerram as **Sessões** e, na revogação, apagam o **Vínculo** no autenticador primeiro; depois mudam o `tenant_user` (na revogação, `active = false`; nunca apagado).
+    - Recusas: mudar para **Operador** um **Consultor** com outra **Empresa** (RN-02); o **Gestor** mexer no **Admin**; o **Gestor** mexer em outro **Gestor** (só o **Admin**, RN-09).
+    - `WARN` no encerramento de **Sessões**.
+  - **Arquivos:** `tenant/user/*`, `platform/auth/*`, testes
+  - **Conceito:** revogação imediata na prática; a ordem "segura na falha" com uma falha simulada.
+  - **Aceite:** o **Operador** revogado recebe `401` **na próxima requisição**; o promovido entra de novo com o **Perfil** novo; com uma falha simulada entre os dois bancos, nenhuma **Sessão** fica com o **Perfil** antigo; as **Estadias** do revogado continuam com o nome dele. (RF-09, RN-08, RN-09, RN-10, RN-16, RN-19)
+  - **Verificar:** o teste de integração
+
+- [ ] **T5.3: A matriz de permissões em toda a API**
+  - **O que:** `@PreAuthorize` nos controllers de **Unidades**, **Tabela de preços**, **Estadias**, **Usuários** e plataforma, conforme a RN-14 (P4), com `403 ACCESS_DENIED`. O **Admin** numa **Empresa** tem os poderes do **Gestor**.
+  - **Arquivos:** `tenant/**/*Controller.java`, `platform/*Controller.java`, `shared/security/*`, testes
+  - **Conceito:** autorização por papel; *method security*; o OWASP *Authorization Testing Automation*: a matriz vira dados, e os testes são gerados dela.
+  - **Aceite:** um teste parametrizado percorre a matriz inteira (**Perfil** × ação) e confere `2xx` onde é permitido e `403` onde não é; uma mutação (tirar um `@PreAuthorize`) faz o teste falhar. (RF-11, RN-14)
+  - **Verificar:** `./mvnw verify`
+
+- [ ] **T5.4: O Operador e as suas Unidades**
+  - **O que:**
+    - Migration `operator_unit` (`user_id`, `unit_id`, chaves estrangeiras) e `PUT /users/{id}/units`.
+    - O **Operador** só alcança as **Unidades** dele: as listas filtram, e uma **Unidade** ou **Estadia** alheia responde `404`, como uma inexistente.
+  - **Arquivos:** `db/migration/tenant/V7__operator_unit.sql`, `tenant/user/*`, `tenant/unit/*`, `tenant/pricing/*`, `tenant/stay/*`, testes
+  - **Conceito:** autorização por dado (*object-level*, o BOLA do OWASP) dentro da **Empresa**; por que `404` e não `403`.
+  - **Aceite:** o **Operador** vê e opera só as **Unidades** dele; sem **Unidade**, listas vazias; a **Unidade** alheia dá `404` com o mesmo corpo de uma inexistente. (RF-10, RN-15)
+  - **Verificar:** o teste de integração
+
+## Fase 6: Quem fez, Admin nas Empresas e prova de isolamento
+Ao fim desta fase: as **Estadias** dizem quem fez, o **Admin** atua nas **Empresas** com rastro, e o teste de isolamento cobre o token.
+
+- [ ] **T6.1: Quem fez o Check-in e o Checkout**
+  - **O que:** migration com `check_in_by` e `check_out_by` na `stay` (chave estrangeira para `tenant_user`, nulas nas **Estadias** antigas); o **Check-in** e o **Checkout** gravam o **Usuário** da **Sessão**; a resposta da **Estadia** traz os nomes.
+  - **Arquivos:** `db/migration/tenant/V8__stay_by.sql`, `tenant/stay/*`, testes
+  - **Conceito:** chave estrangeira dentro do mesmo banco (o ganho da ADR 0013).
+  - **Aceite:** a **Estadia** mostra "Check-in por" e "Checkout por"; depois da revogação, o nome continua. (RF-12, RN-17)
+  - **Verificar:** `curl` no **Check-in** e no `GET /stays/{id}`
+
+- [ ] **T6.2: O Admin dentro das Empresas**
+  - **O que:** na primeira **Sessão** do **Admin** numa **Empresa**, o `tenant_user` dele é criado (`platform_admin = true`); ele age como **Gestor**; aparece marcado na lista; o **Gestor** não o revoga nem muda o **Perfil** dele.
+  - **Arquivos:** `platform/auth/*`, `tenant/user/*`, testes
+  - **Conceito:** transparência e rastro como compensação ao privilégio amplo (ADR 0014).
+  - **Aceite:** o **Admin** faz um **Check-in** numa **Empresa** e a **Estadia** mostra o nome dele; a lista do **Gestor** o mostra marcado; o **Gestor** tentando revogá-lo dá `403`. (RN-16, ADR 0014)
+  - **Verificar:** o teste de integração
+
+- [ ] **T6.3: Isolamento com o token**
+  - **O que:** o `TenantIsolationIT` ganha os casos do token:
+    - a **Sessão** da `iso-a` com `X-Tenant-ID: iso-b` continua na `iso-a`;
+    - um JWT da `iso-a` com a *claim* de **Empresa** trocada para `iso-b` (e a assinatura original) dá `401`;
+    - um **Gestor** da `iso-a` não alcança **Usuários** da `iso-b`;
+    - o **Consultor** com duas **Empresas** só enxerga a da **Sessão**.
+  - **Arquivos:** `src/test/java/com/myparking/api/TenantIsolationIT.java`
+  - **Conceito:** a assinatura como garantia do isolamento; o OWASP *Authorization Testing Automation* aplicado entre **Empresas**.
+  - **Aceite:** os novos casos passam; uma mutação (o resolver voltando a ler o header) faz o teste falhar. (Isolamento, ADR 0011)
+  - **Verificar:** `./mvnw verify`
+
+## Para estudar (apresentação do PDI)
+Tópicos que o Gustavo marcou para estudar antes de apresentar.
+
+(vazio)
+
+## Rastreabilidade
+
+| Requisito | Tarefas |
+|---|---|
+| RF-01 | T2.1, T4.1 |
+| RF-02 | T2.2 |
+| RF-03 | T2.2 |
+| RF-04 | T3.3 |
+| RF-05 | T3.3 |
+| RF-06 | T3.3 |
+| RF-07 | T3.2 |
+| RF-08 | T5.1 |
+| RF-09 | T5.1, T5.2 |
+| RF-10 | T5.4 |
+| RF-11 | T5.3 |
+| RF-12 | T6.1 |
+| RF-13 | T2.3 |
+| RF-14 | T1.3 |
+| RN-01 | T1.3 |
+| RN-02 | T5.1, T5.2 |
+| RN-03 | T2.1, T2.4, T4.1 |
+| RN-04 | T2.4 |
+| RN-05 | T2.4, T3.2, T3.3, T5.1 |
+| RN-06 | T4.1 |
+| RN-07 | T2.1, T2.2 |
+| RN-08 | T2.2, T3.3, T5.2 |
+| RN-09 | T5.2 |
+| RN-10 | T5.2 |
+| RN-11 | T3.2, T5.1 |
+| RN-12 | T3.1, T3.2, T3.3, T5.1 |
+| RN-13 | T1.2 |
+| RN-14 | T2.3, T5.3 |
+| RN-15 | T5.4 |
+| RN-16 | T5.2, T6.2 |
+| RN-17 | T6.1 |
+| RN-18 | T1.3 |
+| RN-19 | T3.2, T5.1, T5.2 |
+| Isolamento | T4.2, T4.3, T6.3 |
+
+## Registro de implementação
+(preenchido por /implementar: data, tarefa, resumo, commit)
