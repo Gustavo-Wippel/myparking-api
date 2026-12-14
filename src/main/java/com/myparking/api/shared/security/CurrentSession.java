@@ -22,11 +22,18 @@ public final class CurrentSession {
      * requisição (a subida da API, por exemplo), que alcançam todas as Unidades.
      */
     public static Optional<UUID> operatorId() {
+        return token().filter(jwt -> jwt.getAuthorities().stream()
+                        .anyMatch(authority -> "ROLE_OPERATOR".equals(authority.getAuthority())))
+                .map(jwt -> UUID.fromString(jwt.getToken().getSubject()));
+    }
+
+    /** O id do Usuário da Sessão, de qualquer Perfil: quem fez o Check-in e o Checkout (RN-17). */
+    public static Optional<UUID> userId() {
+        return token().map(jwt -> UUID.fromString(jwt.getToken().getSubject()));
+    }
+
+    private static Optional<JwtAuthenticationToken> token() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication instanceof JwtAuthenticationToken jwt
-                && jwt.getAuthorities().stream().anyMatch(a -> "ROLE_OPERATOR".equals(a.getAuthority()))) {
-            return Optional.of(UUID.fromString(jwt.getToken().getSubject()));
-        }
-        return Optional.empty();
+        return authentication instanceof JwtAuthenticationToken jwt ? Optional.of(jwt) : Optional.empty();
     }
 }

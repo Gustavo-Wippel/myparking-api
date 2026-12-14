@@ -226,7 +226,7 @@ Ao fim desta fase: o **Gestor** administra a equipe, e cada **Perfil** só faz o
 ## Fase 6: Quem fez, Admin nas Empresas e prova de isolamento
 Ao fim desta fase: as **Estadias** dizem quem fez, o **Admin** atua nas **Empresas** com rastro, e o teste de isolamento cobre o token.
 
-- [ ] **T6.1: Quem fez o Check-in e o Checkout**
+- [x] **T6.1: Quem fez o Check-in e o Checkout**
   - **O que:** migration com `check_in_by` e `check_out_by` na `stay` (chave estrangeira para `tenant_user`, nulas nas **Estadias** antigas); o **Check-in** e o **Checkout** gravam o **Usuário** da **Sessão**; a resposta da **Estadia** traz os nomes.
   - **Arquivos:** `db/migration/tenant/V8__stay_by.sql`, `tenant/stay/*`, testes
   - **Conceito:** chave estrangeira dentro do mesmo banco (o ganho da ADR 0013).
@@ -673,7 +673,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **Para a T5.4:** a matriz vai precisar atribuir a Unidade da matriz ao Operador, que passa a enxergar só as Unidades dele.
   - **Verificação:** 304 testes unitários e 249 de integração verdes (o `AuthorizationMatrixIT` tem 122).
 
-- **2026-12-14, T5.4:**
+- **2026-12-14, T5.4** (commit 892bb53):
   - **O que entrou:**
     - a `V7__operator_unit.sql` (banco da Empresa): uma tabela de ligação com as duas chaves estrangeiras e um índice no `unit_id`;
     - a entidade `OperatorUnit`, com chave composta;
@@ -712,3 +712,30 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
       - `/users` para o Operador: `403 ACCESS_DENIED`;
       - o Gestor vê `unitIds`.
     - O log tem só ids, sem e-mail nem token.
+
+- **2026-12-14, T6.1:**
+  - **Referências:** Vlad Mihalcea, *ManyToOne best practices* e *N+1 query problem*; Baeldung, *N+1 in Spring*. A regra: `@ManyToOne` sempre `LAZY`, porque o padrão do JPA é EAGER, e a consulta que precisa da associação a busca junto, com `@EntityGraph` ou `join fetch`.
+  - **A migration `V8__stay_by.sql`:**
+    - `check_in_by` e `check_out_by` são chaves estrangeiras para `tenant_user`, no mesmo banco. É o ganho da ADR 0013.
+    - As duas são nulas, por causa das Estadias antigas.
+    - A `CHECK ck_stay_check_out_by` impede gravar quem fez o Checkout sem que tenha havido Checkout.
+    - Não há índice nas duas colunas, porque nenhuma consulta busca Estadias pela pessoa. O índice entra quando houver um relatório por Operador.
+  - **A entidade:** a `Stay` exige quem fez em toda Estadia nova: no construtor e no `checkOut(now, by)`. Quem fez é o cadastro, no banco da Empresa, de quem está na Sessão (`CurrentSession.userId()`, novo). Se o cadastro não existir, é bug e vira `500`.
+  - **Sem N+1:**
+    - a lista de Estadias em aberto usa `@EntityGraph("checkInBy")`;
+    - o detalhe usa um novo `findWithPeopleById`, com `@EntityGraph` dos dois;
+    - no Checkout, a leitura com trava continua sem JOIN, porque o `FOR UPDATE` travaria também a linha do `tenant_user`. O nome de quem fez o Check-in é carregado com `Hibernate.initialize`, dentro da transação, já que o open-in-view está desligado.
+  - **A resposta:** a Estadia ganhou `checkInBy` e `checkOutBy`, só com os nomes (o mínimo da RF-12). Estadias antigas vêm com `null`.
+  - **Testes:**
+    - o `StayAuthorshipIT` é novo e tem 2 testes:
+      - o Gestor faz o Check-in e o Operador, o Checkout; os dois nomes aparecem na resposta, na lista e no detalhe, e o nome continua depois da revogação do Operador;
+      - uma Estadia antiga vem sem autor, e o banco recusa o autor do Checkout sem Checkout.
+    - `StayTest` e `StayServiceTest` foram adaptados. O `StayServiceTest` confere quem fez o Check-in e quem fez o Checkout, que são pessoas diferentes.
+  - **Verificação:**
+    - 307 testes unitários e 261 de integração verdes.
+    - No `dev`, a `V8` rodou na demo-a e na demo-b.
+    - Pelo `curl`, como Admin na demo-a:
+      - o Check-in mostra `"checkInBy":"Admin da plataforma"`, que já é o aceite da T6.2;
+      - a Estadia antiga SMK4T43 vem com `null`;
+      - o Checkout e o `GET /stays/{id}` mostram os dois nomes.
+    - Com o SQL do Hibernate ligado, a lista é **um SELECT só**: `from stay s1_0 left join tenant_user cib1_0 on cib1_0.id=s1_0.check_in_by`.

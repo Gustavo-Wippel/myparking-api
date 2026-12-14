@@ -11,6 +11,10 @@ import com.myparking.api.tenant.unit.Unit;
 import com.myparking.api.tenant.unit.UnitNotFoundException;
 import com.myparking.api.tenant.unit.UnitRepository;
 import com.myparking.api.tenant.unit.UnitScope;
+import com.myparking.api.tenant.user.TenantUser;
+import com.myparking.api.tenant.user.TenantUserRepository;
+import com.myparking.api.shared.security.CurrentSession;
+import org.hibernate.Hibernate;
 import com.myparking.api.vehicle.VehicleCatalog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +27,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Check-in, consultas e Checkout de Estadias (RF-06 a RF-09; plano 002, T4.2 a T4.4). Os logs levam
@@ -42,9 +47,11 @@ public class StayService {
     private final VehicleCatalog catalog;
     private final Clock clock;
     private final UnitScope scope;
+    private final TenantUserRepository tenantUsers;
 
     public StayService(UnitRepository units, PriceTableVersionRepository priceTables, StayRepository stays,
-                       VehicleCatalog catalog, Clock clock, UnitScope scope) {
+                       VehicleCatalog catalog, Clock clock, UnitScope scope, TenantUserRepository tenantUsers) {
+        this.tenantUsers = tenantUsers;
         this.units = units;
         this.scope = scope;
         this.priceTables = priceTables;
@@ -82,7 +89,7 @@ public class StayService {
         }
         // Os nomes do Catálogo, e não os digitados: "fiat"/"argo" ficam "Fiat"/"Argo" (RN-06).
         Stay stay = save(new Stay(unit, priceTable, plate, vehicle.brand(), vehicle.model(),
-                vehicle.type(), clock.instant()));
+                vehicle.type(), clock.instant(), sessionUser()));
         log.atInfo().addKeyValue("unitId", unitId).addKeyValue("stayId", stay.getId())
                 .addKeyValue("priceTableVersionId", priceTable.getId())
                 .log("Check-in: Estadia {} na Unidade {}", stay.getId(), unitId);
@@ -101,7 +108,7 @@ public class StayService {
 
     @TenantTransactional(readOnly = true)
     public Stay get(long stayId) {
-        return stays.findById(stayId).filter(this::reachable).orElseThrow(StayNotFoundException::new);
+        return stays.findWithPeopleById(stayId).filter(this::reachable).orElseThrow(StayNotFoundException::new);
     }
 
     /**
@@ -134,7 +141,10 @@ public class StayService {
         }
         Instant now = clock.instant();
         boolean clockBehind = now.isBefore(stay.getCheckInAt());
-        stay.checkOut(now);
+        stay.checkOut(now, sessionUser());
+        // A resposta mostra quem fez o Check-in: carregado aqui, dentro da transação (o open-in-view está
+        // desligado), e não com join fetch na leitura com trava (que travaria a linha do tenant_user também).
+        Hibernate.initialize(stay.getCheckInBy());
         if (clockBehind) {
             log.atWarn().addKeyValue("stayId", stayId)
                     .addKeyValue("behindBy", Duration.between(now, stay.getCheckInAt()))
@@ -144,6 +154,17 @@ public class StayService {
                 .addKeyValue("amount", stay.getAmount())
                 .log("Checkout: Estadia {}, R$ {}", stayId, stay.getAmount());
         return stay;
+    }
+
+    /**
+     * O cadastro, nesta Empresa, de quem está na Sessão (RN-17). Sempre existe: o login só abre a Sessão
+     * de quem tem cadastro ativo, e o Admin ganha o dele ao entrar (T4.1). Faltar é bug: {@code 500}.
+     */
+    private TenantUser sessionUser() {
+        UUID id = CurrentSession.userId()
+                .orElseThrow(() -> new IllegalStateException("Check-in ou Checkout sem Sessão"));
+        return tenantUsers.findById(id)
+                .orElseThrow(() -> new IllegalStateException("O Usuário " + id + " não tem cadastro nesta Empresa"));
     }
 
     /**

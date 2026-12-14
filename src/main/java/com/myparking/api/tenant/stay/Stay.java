@@ -2,6 +2,7 @@ package com.myparking.api.tenant.stay;
 
 import com.myparking.api.tenant.pricing.PriceTableVersion;
 import com.myparking.api.tenant.unit.Unit;
+import com.myparking.api.tenant.user.TenantUser;
 import com.myparking.api.vehicle.VehicleType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -68,13 +69,31 @@ public class Stay {
     @Column(precision = 12, scale = 2)
     private BigDecimal amount;
 
+    /**
+     * Quem fez o Check-in (RF-12, RN-17): o cadastro no banco da Empresa. Nulo só nas Estadias de antes da
+     * V8; toda Estadia nova o exige. LAZY: a lista e o detalhe o buscam junto, com um {@code @EntityGraph}
+     * (sem N+1), e o resto da API não precisa dele.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "check_in_by", updatable = false)
+    private TenantUser checkInBy;
+
+    /** Quem fez o Checkout; nulo enquanto a Estadia está em aberto. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "check_out_by")
+    private TenantUser checkOutBy;
+
     /** Para o Hibernate. */
     protected Stay() {
     }
 
-    /** O Check-in. {@code checkInAt} vem do Clock da aplicação: ninguém informa o horário (RN-08). */
+    /**
+     * O Check-in. {@code checkInAt} vem do Clock da aplicação: ninguém informa o horário (RN-08).
+     * {@code checkInBy} é quem está na Sessão (RN-17).
+     */
     public Stay(Unit unit, PriceTableVersion priceTableVersion, LicensePlate licensePlate, String brand,
-                String model, VehicleType vehicleType, Instant checkInAt) {
+                String model, VehicleType vehicleType, Instant checkInAt, TenantUser checkInBy) {
+        this.checkInBy = Objects.requireNonNull(checkInBy);
         this.unit = Objects.requireNonNull(unit);
         this.priceTableVersion = Objects.requireNonNull(priceTableVersion);
         this.licensePlate = Objects.requireNonNull(licensePlate);
@@ -96,16 +115,28 @@ public class Stay {
      * servidores com relógios diferentes. A saída é gravada igual à entrada (duração zero), e quem chama
      * registra o WARN.
      *
+     * @param by quem está na Sessão (RN-17)
      * @throws StayAlreadyClosedException se a Estadia já teve Checkout (RN-14)
      */
-    public void checkOut(Instant now) {
+    public void checkOut(Instant now, TenantUser by) {
         Objects.requireNonNull(now);
+        Objects.requireNonNull(by);
         if (!isOpen()) {
             throw new StayAlreadyClosedException();
         }
         Instant out = now.isBefore(checkInAt) ? checkInAt : now;
         this.amount = priceTableVersion.ratesFor(vehicleType).priceFor(Duration.between(checkInAt, out));
         this.checkOutAt = out;
+        this.checkOutBy = by;
+    }
+
+    /** Quem fez o Check-in; nulo nas Estadias de antes da V8. */
+    public TenantUser getCheckInBy() {
+        return checkInBy;
+    }
+
+    public TenantUser getCheckOutBy() {
+        return checkOutBy;
     }
 
     public Long getId() {
