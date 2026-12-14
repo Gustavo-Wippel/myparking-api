@@ -2,7 +2,7 @@
 
 - **Análise:** [003](../analises/003-autenticacao.md)
 - **ADRs:** [0011](../decisoes/0011-jwt-com-sessao-no-banco.md), [0012](../decisoes/0012-jwt-em-cookie-httponly.md), [0013](../decisoes/0013-autenticador-so-autentica.md), [0014](../decisoes/0014-admin-com-acesso-a-todas-as-empresas.md), [0015](../decisoes/0015-nao-revelar-se-um-email-existe.md), [0016](../decisoes/0016-senhas-argon2id-e-regras.md); continuam valendo [0002](../decisoes/0002-roteamento-sem-fallback.md) (sem banco padrão), [0004](../decisoes/0004-menor-privilegio-nos-bancos.md) (menor privilégio) e [0005](../decisoes/0005-respostas-de-erro-de-empresa.md) (`ProblemDetail`)
-- **Status:** em andamento
+- **Status:** implementado, aguardando a revisão do Gustavo (as decisões novas estão no Registro de implementação)
 
 > Convenção: cada tarefa inclui os próprios logs, o próprio tratamento de erros (`ProblemDetail`) e os próprios testes; nada disso fica para o fim. Nenhum log grava senha, JWT, token de **Convite** ou de redefinição, nem o e-mail de uma tentativa com e-mail inexistente (análise 003, seção 5).
 >
@@ -240,7 +240,7 @@ Ao fim desta fase: as **Estadias** dizem quem fez, o **Admin** atua nas **Empres
   - **Aceite:** o **Admin** faz um **Check-in** numa **Empresa** e a **Estadia** mostra o nome dele; a lista do **Gestor** o mostra marcado; o **Gestor** tentando revogá-lo dá `403`. (RN-16, ADR 0014)
   - **Verificar:** o teste de integração
 
-- [ ] **T6.3: Isolamento com o token**
+- [x] **T6.3: Isolamento com o token**
   - **O que:** o `TenantIsolationIT` ganha os casos do token:
     - a **Sessão** da `iso-a` com `X-Tenant-ID: iso-b` continua na `iso-a`;
     - um JWT da `iso-a` com a *claim* de **Empresa** trocada para `iso-b` (e a assinatura original) dá `401`;
@@ -740,7 +740,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
       - o Checkout e o `GET /stays/{id}` mostram os dois nomes.
     - Com o SQL do Hibernate ligado, a lista é **um SELECT só**: `from stay s1_0 left join tenant_user cib1_0 on cib1_0.id=s1_0.check_in_by`.
 
-- **2026-12-14, T6.2:**
+- **2026-12-14, T6.2** (commit bec5a70):
   - **O que já vinha das tarefas anteriores:**
     - o cadastro do Admin criado na primeira entrada (T4.1);
     - o Admin marcado na lista (T5.1);
@@ -764,3 +764,27 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     
     O relógio da API anda de segundo em segundo (`ClockConfig`), então o teste do "cada entrada atualiza" volta o valor um dia no banco antes da segunda entrada.
   - **Verificação:** 307 testes unitários e 265 de integração verdes. A `V9` roda no `dev` no smoke test do fim da Fase 6.
+
+- **2026-12-14, T6.3:**
+  - **Referência:** o OWASP WSTG, *Testing JSON Web Tokens*. Ele cobre a adulteração de claim com a assinatura original e o `alg: none`. O `SessionIT` já tinha o `alg: none`, o HS512 e a troca do `role`. Esta tarefa acrescenta o ataque que importa para o isolamento: trocar a Empresa.
+  - **Quatro testes novos no `TenantIsolationIT`:**
+    1. **A Sessão da iso-a com `X-Tenant-ID: iso-b`** lê e grava na iso-a: o `/tenant/info`, a lista, e uma Unidade criada que não aparece na iso-b.
+    2. **O JWT da iso-a com a claim `tenant` trocada para iso-b** e a assinatura original dá `401`. O teste confere que a claim existia e foi mesmo trocada; sem essa guarda, ele passaria sem provar nada.
+    3. **O Gestor da iso-a não alcança os Usuários da iso-b:**
+       - reenviar o Convite, mudar o Perfil, trocar as Unidades e revogar dão `404 USER_NOT_FOUND`;
+       - a lista da iso-a não mostra o Usuário da iso-b;
+       - na iso-b, nada muda.
+    4. **O Consultor com as duas Empresas** só enxerga a da Sessão: cada login mostra só a sua Empresa e as suas Unidades.
+  - **A mutação do aceite, feita e desfeita à mão:** o `JwtTenantResolver` voltou a ler o header `X-Tenant-ID` primeiro. O teste 1 falhou, e o arquivo foi restaurado (o `git diff` ficou vazio).
+  - **Verificação:**
+    - 307 testes unitários e 269 de integração verdes (o `TenantIsolationIT` tem 15).
+    - No smoke test do fim da Fase 6, no `dev`:
+      - a `V9` rodou na demo-a e na demo-b;
+      - o Admin aparece marcado na lista da demo-a, com `lastLoginAt`;
+      - `GET /tenant/info` com `X-Tenant-ID: demo-b` respondeu `demo-a`;
+      - o token com a claim trocada para demo-b, montado no shell, deu `401`.
+    - Nenhum JWT nem token no log.
+  - **O plano 003 está implementado.** As decisões novas de todas as fases estão neste registro, para a revisão do Gustavo. Os destaques:
+    - a marca de Consultor no Vínculo (T5.1), que talvez peça um adendo à ADR 0013;
+    - o último acesso (T6.2);
+    - o 400 antes do 403 do `@PreAuthorize` (T5.3).
