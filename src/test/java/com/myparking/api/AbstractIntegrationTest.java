@@ -64,6 +64,7 @@ abstract class AbstractIntegrationTest {
     private static final String PROVISIONER_PASSWORD = randomSecret();
     static final String PLATFORM_KEY = randomSecret();
     private static final String CREDENTIALS_KEY = Base64.getEncoder().encodeToString(randomBytes(32));
+    static final String JWT_SECRET = Base64.getEncoder().encodeToString(randomBytes(32));
 
     static final PostgreSQLContainer AUTH = new PostgreSQLContainer("postgres:17")
             .withDatabaseName("autenticador")
@@ -100,6 +101,7 @@ abstract class AbstractIntegrationTest {
         registry.add("myparking.provisioning.password", () -> PROVISIONER_PASSWORD);
         registry.add("myparking.crypto.tenant-credentials-key", () -> CREDENTIALS_KEY);
         registry.add("myparking.platform.key", () -> PLATFORM_KEY);
+        registry.add("myparking.jwt.secret", () -> JWT_SECRET);
     }
 
     /**

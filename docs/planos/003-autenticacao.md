@@ -34,7 +34,7 @@ Confirmadas pelo Gustavo em 2026-12-14 (P4: `@PreAuthorize`; P5: BouncyCastle). 
 ## Fase 1: Fundamentos
 Ao fim desta fase: o Spring Security está na API sem mudar o comportamento atual, as senhas têm hash e regras, e o primeiro **Admin** existe no autenticador.
 
-- [ ] **T1.1: Spring Security sem mudar o comportamento**
+- [x] **T1.1: Spring Security sem mudar o comportamento**
   - **O que:**
     - Dependências `spring-boot-starter-security` e `spring-boot-starter-oauth2-resource-server`.
     - Uma `SecurityFilterChain` que, por enquanto, libera tudo e desliga a sessão HTTP do Spring (`STATELESS`), para a API seguir igual: o `X-Tenant-ID` e a `X-Platform-Key` continuam valendo.
@@ -297,3 +297,12 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
 
 ## Registro de implementação
 (preenchido por /implementar: data, tarefa, resumo, commit)
+
+> O hash de cada tarefa entra no commit da tarefa seguinte (evita um commit só para o hash, como no plano 002).
+
+- **2026-12-14, T1.1:**
+  - Spring Security entrou com o starter `spring-boot-starter-security-oauth2-resource-server`, o nome novo no Boot 4; o antigo, `spring-boot-starter-oauth2-resource-server`, está deprecated (conferido no POM publicado no Maven Central).
+  - A `SecurityFilterChain` libera tudo e desliga sessão HTTP, formulário, HTTP Basic, logout padrão e *request cache*. O CSRF fica desligado até a T2.3, quando o cookie passa a existir.
+  - `JwtProperties` valida o `JWT_SECRET` na subida: presente, Base64 e com pelo menos 32 bytes (RFC 8725, seção 3.5).
+  - **Adiantado da T2.1/T2.2:** o `JwtEncoder` e o `JwtDecoder` (só HS256, com `iss` e `aud` conferidos) já existem em `JwtConfig`. Com um `JwtDecoder` próprio, o Spring Boot não cria o usuário em memória com senha gerada (o log não tem "generated security password").
+  - Verificação: 236 testes unitários (8 novos da `JwtPropertiesTest`) e 47 de integração verdes, sem mudar nenhum teste existente além de passar a chave ao `AbstractIntegrationTest`.
