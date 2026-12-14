@@ -2,6 +2,7 @@ package com.myparking.api.platform.auth;
 
 import com.myparking.api.shared.security.JwtIssuer;
 import com.myparking.api.shared.security.LoginRoles;
+import com.myparking.api.shared.security.MinimumResponseTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -42,10 +43,15 @@ public class LoginService {
     private final JwtIssuer issuer;
     private final Clock clock;
     private final DaoAuthenticationProvider passwordCheck;
+    private final LoginThrottle throttle;
+    private final MinimumResponseTime minimumTime;
 
     public LoginService(UserRepository users, SessionRepository sessions, JwtIssuer issuer,
-                        PasswordEncoder passwordEncoder, Clock clock) {
+                        PasswordEncoder passwordEncoder, Clock clock, LoginThrottle throttle,
+                        MinimumResponseTime minimumTime) {
         this.users = users;
+        this.throttle = throttle;
+        this.minimumTime = minimumTime;
         this.sessions = sessions;
         this.issuer = issuer;
         this.clock = clock;
@@ -57,8 +63,21 @@ public class LoginService {
     public record LoginResult(User user, Session session, String role, String tenantSlug, String token) {
     }
 
+    /**
+     * Toda resposta, de sucesso ou de falha, leva pelo menos o tempo mínimo (RN-05). O bloqueio é conferido
+     * ANTES da senha: bloqueado, nem a senha certa entra (RN-04), e a resposta é a de senha errada (RN-03).
+     */
     public LoginResult login(String email, String password) {
-        User user = checkPassword(User.normalizeEmail(email), password);
+        return minimumTime.apply(() -> doLogin(User.normalizeEmail(email), password));
+    }
+
+    private LoginResult doLogin(String email, String password) {
+        if (throttle.isLocked(email)) {
+            log.warn("Login recusado: e-mail bloqueado por tentativas");
+            throw new InvalidCredentialsException();
+        }
+        User user = checkPassword(email, password);
+        throttle.recordSuccess(email);
         if (!user.isPlatformAdmin()) {
             log.warn("Login recusado: Usuário {} sem Vínculo com nenhuma Empresa", user.getId());
             throw new InvalidCredentialsException();
@@ -76,8 +95,12 @@ public class LoginService {
                     UsernamePasswordAuthenticationToken.unauthenticated(email, password));
             return ((Credentials) authentication.getPrincipal()).user();
         } catch (AuthenticationException e) {
-            // Sem o e-mail no log: numa tentativa com e-mail inexistente, ele seria um dado de terceiro.
-            log.warn("Login recusado: e-mail ou senha incorretos");
+            throttle.recordFailure(email);
+            // O id quando o e-mail existe (para investigar um ataque a uma conta); nunca o e-mail: numa
+            // tentativa com e-mail inexistente, ele seria um dado de terceiro.
+            users.findByEmail(email).ifPresentOrElse(
+                    user -> log.warn("Login recusado: senha incorreta para o Usuário {}", user.getId()),
+                    () -> log.warn("Login recusado: e-mail não cadastrado ou Convite pendente"));
             throw new InvalidCredentialsException();
         }
     }

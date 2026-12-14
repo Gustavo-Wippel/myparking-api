@@ -101,7 +101,7 @@ Ao fim desta fase: o **Admin** entra com e-mail e senha e administra as **Empres
   - **Aceite:** `POST /platform/tenants` sem o header CSRF dá `403`; com ele, `201`; um `GET` não precisa do header; a suspensão grava quem a fez; nenhum teste usa a `X-Platform-Key`. (RF-13, RN-14 para a plataforma, ADR 0012, ADR 0015)
   - **Verificar:** `./mvnw verify`; o `docs/scripts/login.sh` suspendendo uma **Empresa**
 
-- [ ] **T2.4: Bloqueio por tentativas e tempo mínimo de resposta**
+- [x] **T2.4: Bloqueio por tentativas e tempo mínimo de resposta**
   - **O que:**
     - `login_failure` por hash do e-mail em minúsculas (SHA-256): 5 falhas seguidas bloqueiam por 15 minutos; um login certo zera; as linhas vencidas são apagadas (na própria consulta ou numa limpeza agendada).
     - Tempo mínimo de 200 ms no login, aplicado por um componente reutilizável (a T3.3 e a T5.1 o usam também).
@@ -364,7 +364,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - o login com um cookie velho;
     - um cookie quebrado numa rota aberta.
 
-- **2026-12-14, T2.3:**
+- **2026-12-14, T2.3** (commit d9cad0b):
   - `/platform/**` exige `ROLE_PLATFORM_ADMIN`. Saíram o `PlatformKeyFilter`, a `myparking.platform.key`, o `PLATFORM_KEY` do `.env` e o `PLATFORM_KEY_INVALID`.
   - **Achado de segurança:** o Resource Server do Spring acrescenta sozinho uma exceção ao CSRF para toda requisição com bearer token (`BearerTokenRequestMatcher`), porque supõe o token no header `Authorization`. Com o token no cookie, toda requisição autenticada escaparia do CSRF.
     - O primeiro teste pegou: um POST sem o header deu 201.
@@ -390,3 +390,24 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - logout sem o CSRF: 403;
     - um token assinado com outro Perfil: 403;
     - `changedBy` no histórico.
+
+- **2026-12-14, T2.4:**
+  - `V3__login_failure.sql`: a chave é o SHA-256 do e-mail normalizado (CHECK de 32 bytes); há contador, última falha e "bloqueado até".
+  - **Decisão nova:** a janela de observação, um dos três parâmetros do OWASP Authentication Cheat Sheet, é de 15 minutos. As falhas contam como "seguidas" se a anterior foi há menos de 15 minutos; fora disso, a contagem recomeça.
+  - Na quinta falha, o e-mail fica bloqueado por 15 minutos. Um login certo apaga a linha. As linhas vencidas são apagadas a cada falha registrada, sem tarefa agendada.
+  - A contagem é atômica: um único `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` pelo `JdbcClient`. Ler, somar e gravar pelo JPA perderia falhas simultâneas.
+  - O bloqueio é conferido antes da senha. Bloqueado, nem a senha certa entra, e a resposta é a de senha errada.
+  - **Logs:** `WARN` com o id do Usuário quando o e-mail existe e no bloqueio, nunca com o e-mail.
+  - `MinimumResponseTime` (200 ms, `myparking.auth.minimum-response-time`):
+    - vale também quando a ação lança exceção;
+    - mede com `System.nanoTime()`, porque o `Clock` da aplicação anda de segundo em segundo;
+    - fica pronto para a T3.2, a T3.3 e a T5.1.
+  - **Verificação:** 276 testes unitários e 81 de integração verdes. O `LoginThrottleIT` cobre:
+    - a sexta tentativa recusada mesmo com a senha certa;
+    - o bloqueio de um e-mail inexistente;
+    - 4 + 4 falhas separadas por um login certo não bloqueiam;
+    - o bloqueio vencido;
+    - nenhum e-mail em texto na tabela;
+    - os tempos ≥ 200 ms, com diferença média menor que 50 ms entre senha errada e e-mail inexistente.
+    
+    Cada teste usa um Admin próprio, para o bloqueio não travar o login dos outros testes.
