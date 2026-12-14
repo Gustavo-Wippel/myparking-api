@@ -4,7 +4,9 @@ import com.myparking.api.tenant.pricing.dto.PriceRatesRequest;
 import com.myparking.api.tenant.pricing.dto.PriceTableRequest;
 import com.myparking.api.tenant.unit.Unit;
 import com.myparking.api.tenant.unit.UnitNotFoundException;
+import com.myparking.api.tenant.unit.OperatorUnitRepository;
 import com.myparking.api.tenant.unit.UnitRepository;
+import com.myparking.api.tenant.unit.UnitScope;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -30,7 +32,8 @@ class PriceTableServiceTest {
 
     private final UnitRepository units = mock(UnitRepository.class);
     private final PriceTableVersionRepository versions = mock(PriceTableVersionRepository.class);
-    private final PriceTableService service = new PriceTableService(units, versions, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final PriceTableService service = new PriceTableService(units, versions, Clock.fixed(NOW, ZoneOffset.UTC),
+            new UnitScope(mock(OperatorUnitRepository.class))); // sem Sessão: sem restrição
 
     @Test
     void replaceAddsAVersionValidFromTheClock() {

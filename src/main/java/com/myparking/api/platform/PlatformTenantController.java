@@ -1,22 +1,33 @@
 package com.myparking.api.platform;
 
+import com.myparking.api.platform.auth.UserRegistrationService;
 import com.myparking.api.platform.dto.CreateTenantRequest;
 import com.myparking.api.platform.dto.ReactivateTenantRequest;
+import com.myparking.api.platform.dto.RegisterManagerRequest;
+import com.myparking.api.platform.dto.RegisteredUserResponse;
 import com.myparking.api.platform.dto.SuspendTenantRequest;
 import com.myparking.api.platform.dto.TenantDetailResponse;
 import com.myparking.api.platform.dto.TenantResponse;
+import com.myparking.api.tenant.user.TenantRole;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.PagedModel;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import com.myparking.api.shared.security.Permissions;
+import org.springframework.security.access.prepost.PreAuthorize;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -24,21 +35,26 @@ import java.net.URI;
 import java.util.UUID;
 
 /**
- * Endpoints da plataforma para as Empresas. Protegidos pela chave da plataforma
- * ({@code PlatformKeyFilter}, T2.5a) e restritos ao autenticador: nenhum deles lê dados
- * operacionais de uma Empresa (RN-05).
+ * Endpoints da plataforma para as Empresas. Exigem uma Sessão de Admin da plataforma
+ * ({@code SecurityConfig}, T2.3 do plano 003; antes, a chave {@code X-Platform-Key}). As mudanças de
+ * status gravam o Admin que as pediu (RF-13 da análise 003): o id vem do {@code sub} do JWT, já
+ * conferido pelo Spring Security.
  */
 @RestController
+@PreAuthorize(Permissions.PLATFORM_ADMIN) // além da regra por URL do SecurityConfig: defesa em profundidade
 @RequestMapping("/platform/tenants")
 public class PlatformTenantController {
 
     private final TenantProvisioningService provisioningService;
     private final TenantQueryService queryService;
     private final TenantLifecycleService lifecycleService;
+    private final UserRegistrationService registrations;
 
     public PlatformTenantController(TenantProvisioningService provisioningService,
                                     TenantQueryService queryService,
-                                    TenantLifecycleService lifecycleService) {
+                                    TenantLifecycleService lifecycleService,
+                                    UserRegistrationService registrations) {
+        this.registrations = registrations;
         this.provisioningService = provisioningService;
         this.queryService = queryService;
         this.lifecycleService = lifecycleService;
@@ -49,8 +65,9 @@ public class PlatformTenantController {
      * ficou ACTIVE ou FAILED. O header Location aponta para o recurso criado.
      */
     @PostMapping
-    public ResponseEntity<TenantResponse> create(@Valid @RequestBody CreateTenantRequest request) {
-        Tenant tenant = provisioningService.create(request);
+    public ResponseEntity<TenantResponse> create(@Valid @RequestBody CreateTenantRequest request,
+                                                 @AuthenticationPrincipal Jwt admin) {
+        Tenant tenant = provisioningService.create(request, idOf(admin));
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(tenant.getId()).toUri();
         return ResponseEntity.created(location).body(TenantResponse.from(tenant));
@@ -79,26 +96,54 @@ public class PlatformTenantController {
      * inexistente: 404.
      */
     @PostMapping("/{id}/reprocess")
-    public TenantResponse reprocess(@PathVariable UUID id) {
-        return TenantResponse.from(provisioningService.reprocess(id));
+    public TenantResponse reprocess(@PathVariable UUID id, @AuthenticationPrincipal Jwt admin) {
+        return TenantResponse.from(provisioningService.reprocess(id, idOf(admin)));
     }
 
     /** Detalhe com o histórico de status; 404 TENANT_NOT_FOUND se o id não existir. */
     /** Suspende (T4.1): a partir da próxima requisição, a Empresa recebe 403 TENANT_SUSPENDED. */
     @PostMapping("/{id}/suspend")
-    public TenantResponse suspend(@PathVariable UUID id, @Valid @RequestBody SuspendTenantRequest request) {
-        return TenantResponse.from(lifecycleService.suspend(id, request.reason()));
+    public TenantResponse suspend(@PathVariable UUID id, @Valid @RequestBody SuspendTenantRequest request,
+                                  @AuthenticationPrincipal Jwt admin) {
+        return TenantResponse.from(lifecycleService.suspend(id, request.reason(), idOf(admin)));
     }
 
     /** Reativa (T4.1): volta a ser atendida, com os mesmos dados. O corpo é opcional. */
     @PostMapping("/{id}/reactivate")
     public TenantResponse reactivate(@PathVariable UUID id,
-                                     @Valid @RequestBody(required = false) ReactivateTenantRequest request) {
-        return TenantResponse.from(lifecycleService.reactivate(id, request == null ? null : request.reason()));
+                                     @Valid @RequestBody(required = false) ReactivateTenantRequest request,
+                                     @AuthenticationPrincipal Jwt admin) {
+        return TenantResponse.from(lifecycleService.reactivate(id, request == null ? null : request.reason(),
+                idOf(admin)));
     }
 
     @GetMapping("/{id}")
     public TenantDetailResponse get(@PathVariable UUID id) {
         return TenantDetailResponse.from(queryService.get(id));
+    }
+
+    /**
+     * O primeiro Gestor da Empresa (RF-07), que recebe um Convite por e-mail. A Empresa precisa estar
+     * ACTIVE: o cadastro dele vai para o banco dela. Um e-mail já usado na plataforma responde {@code 500},
+     * sem dizer por quê (RN-11, ADR 0015).
+     */
+    @PostMapping("/{id}/managers")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RegisteredUserResponse registerManager(@PathVariable UUID id,
+                                                  @Valid @RequestBody RegisterManagerRequest request,
+                                                  @AuthenticationPrincipal Jwt admin) {
+        Tenant tenant = queryService.get(id);
+        if (tenant.getStatus() != TenantStatus.ACTIVE) {
+            throw new TenantStatusConflictException("A Empresa precisa estar ativa para receber um Gestor.");
+        }
+        UserRegistrationService.Registration manager = registrations.register(
+                new UserRegistrationService.TenantRef(tenant.getId(), tenant.getSlug(), tenant.getName()),
+                request.name(), request.email(), TenantRole.MANAGER, idOf(admin));
+        return RegisteredUserResponse.of(manager.user(), manager.invited());
+    }
+
+    /** O id do Admin da Sessão: o {@code sub} do JWT. */
+    private static UUID idOf(Jwt admin) {
+        return UUID.fromString(admin.getSubject());
     }
 }

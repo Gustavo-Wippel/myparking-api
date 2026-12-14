@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -130,6 +131,28 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
+     * {@code 403 ACCESS_DENIED} vindo do {@code @PreAuthorize} (P4): a Sessão vale, mas o Perfil não permite a
+     * ação (RN-14). O {@code @PreAuthorize} recusa DENTRO do Spring MVC, com uma
+     * {@code AuthorizationDeniedException} (uma {@link AccessDeniedException}); sem este tratamento, o
+     * {@link #handleUnexpected} a pegaria e responderia {@code 500}. A mesma resposta do
+     * {@code ActionNotAllowedException} das recusas da cadeia de filtros.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Object> handleAccessDenied(AccessDeniedException ex, WebRequest request) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN,
+                "Você não tem permissão para esta ação.");
+        body.setProperty(CODE, "ACCESS_DENIED");
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.FORBIDDEN, request);
+    }
+
+    /** Um 500 de propósito (ConcealedConflictException): a mesma resposta de um erro inesperado. */
+    @ExceptionHandler(ConcealedConflictException.class)
+    public ResponseEntity<Object> handleConcealed(ConcealedConflictException ex, WebRequest request) {
+        return handleExceptionInternal(ex, internalError(), new HttpHeaders(), HttpStatus.INTERNAL_SERVER_ERROR,
+                request);
+    }
+
+    /**
      * Qualquer exceção que ninguém previu. O {@code @ExceptionHandler} mais específico sempre vence,
      * então este só pega o que não tem tratamento próprio (nosso ou do Spring).
      */
@@ -142,10 +165,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (unavailable != null) {
             return handleUnavailable(unavailable, request);
         }
+        return handleExceptionInternal(ex, internalError(), new HttpHeaders(), HttpStatus.INTERNAL_SERVER_ERROR,
+                request);
+    }
+
+    private static ProblemDetail internalError() {
         ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
                 "Erro interno inesperado. Informe o requestId ao suporte.");
         body.setProperty(CODE, "INTERNAL_ERROR");
-        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.INTERNAL_SERVER_ERROR, request);
+        return body;
     }
 
     /** Funil por onde passam todas as respostas de erro: completa o ProblemDetail e faz o log. */
@@ -175,6 +203,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static void logError(Exception ex, ProblemDetail problem, HttpStatusCode status) {
         Object code = problem.getProperties().get(CODE);
+        if (ex instanceof ConcealedConflictException) {
+            // Não é bug: WARN, sem stack trace (veja a ConcealedConflictException).
+            log.warn("{} {} (conflito respondido como erro interno, ADR 0015): {}", status.value(), code,
+                    ex.getMessage());
+            return;
+        }
         if (status.value() == HttpStatus.INTERNAL_SERVER_ERROR.value()) {
             log.error("{} {}: {}", status.value(), code, ex.getMessage(), ex);
             return;

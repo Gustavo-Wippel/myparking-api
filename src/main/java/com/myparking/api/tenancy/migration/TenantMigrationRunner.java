@@ -8,6 +8,8 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -26,6 +28,7 @@ import java.util.List;
  * segue para a próxima. Uma Empresa quebrada nunca impede as outras de subir.
  */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 10) // depois do AdminBootstrap; antes do que usa os bancos das Empresas (as demos do dev)
 public class TenantMigrationRunner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(TenantMigrationRunner.class);

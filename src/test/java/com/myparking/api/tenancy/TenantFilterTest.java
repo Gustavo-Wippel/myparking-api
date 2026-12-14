@@ -29,11 +29,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * O filtro isolado, com requisições simuladas e o resolver do header (o do perfil dev). Todas as
+ * O filtro isolado, com requisições simuladas e o resolver de teste, que lê a Empresa de um atributo
+ * da requisição (na API, ela vem do JWT: {@link JwtTenantResolver}, com o teste próprio). Todas as
  * requisições de um teste rodam na MESMA thread, como acontece com as threads reaproveitadas do
  * Tomcat: é isso que permite testar o vazamento.
  */
 class TenantFilterTest {
+
+    private static final String TENANT_ATTRIBUTE = "test.tenant";
+    private static final TenantResolver TEST_RESOLVER =
+            request -> Optional.ofNullable((String) request.getAttribute(TENANT_ATTRIBUTE));
 
     private final List<Exception> resolved = new ArrayList<>();
     private final HandlerExceptionResolver recordingResolver = (request, response, handler, ex) -> {
@@ -42,7 +47,7 @@ class TenantFilterTest {
     };
     private final TenantRegistry registry = mock(TenantRegistry.class); // slug desconhecido: Optional.empty()
     private final TenantAvailability availability = new TenantAvailability();
-    private final TenantFilter filter = new TenantFilter(new HeaderTenantResolver(), registry, availability, recordingResolver);
+    private final TenantFilter filter = new TenantFilter(TEST_RESOLVER, registry, availability, recordingResolver);
 
     @BeforeEach
     void registerTenants() {
@@ -151,20 +156,11 @@ class TenantFilterTest {
         assertThat(resolved).singleElement().isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.getCode()).isEqualTo("TENANT_REQUIRED"));
     }
 
-    @Test
-    void outsideTheDevProfileNoRequestHasATenant() throws Exception {
-        TenantFilter closed = new TenantFilter(new NoTenantResolver(), registry, availability, recordingResolver);
-
-        closed.doFilter(request("/units/1/stays", "demo-a"), new MockHttpServletResponse(), new MockFilterChain());
-
-        assertThat(resolved).singleElement().isInstanceOfSatisfying(ApiException.class, ex -> assertThat(ex.getCode()).isEqualTo("TENANT_REQUIRED"));
-    }
-
     private static MockHttpServletRequest request(String servletPath, String tenantHeader) {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", servletPath);
         request.setServletPath(servletPath);
         if (tenantHeader != null) {
-            request.addHeader(HeaderTenantResolver.HEADER, tenantHeader);
+            request.setAttribute(TENANT_ATTRIBUTE, tenantHeader);
         }
         return request;
     }

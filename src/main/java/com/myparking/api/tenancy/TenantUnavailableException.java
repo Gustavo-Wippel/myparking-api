@@ -12,6 +12,11 @@ public class TenantUnavailableException extends UnavailableException {
     public static final String CODE = "TENANT_UNAVAILABLE";
     public static final String MESSAGE = "Esta Empresa está indisponível no momento.";
 
+    /** Sem causa técnica: a Empresa não está ACTIVE, ou esta instância a deu como indisponível. */
+    public TenantUnavailableException() {
+        this(null);
+    }
+
     public TenantUnavailableException(Throwable cause) {
         super(CODE, MESSAGE, cause);
     }

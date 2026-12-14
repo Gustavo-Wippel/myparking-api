@@ -4,6 +4,7 @@
 - **Data:** 2026-12-03
 - **Decidido por:** Gustavo
 - **Análise de origem:** [001](../analises/001-multi-tenant.md)
+- **Complementado por:** [0013](0013-autenticador-so-autentica.md) (o autenticador guarda só o necessário para autenticar; o cadastro do **Usuário** na **Empresa** mora no banco dela)
 
 ## Contexto e problema
 O MyParking é um SaaS em que várias **Empresas** usam a mesma API. Os dados de uma **Empresa** nunca podem ser vistos por outra, e o projeto precisa demonstrar uma arquitetura multi-tenant próxima da realidade de produção.

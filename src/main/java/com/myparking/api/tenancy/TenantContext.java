@@ -1,6 +1,7 @@
 package com.myparking.api.tenancy;
 
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * A Empresa da requisição em andamento (o slug), guardada num {@link ThreadLocal}.
@@ -27,6 +28,27 @@ public final class TenantContext {
     /** A Empresa da requisição atual, se houver. */
     public static Optional<String> current() {
         return Optional.ofNullable(CURRENT.get());
+    }
+
+    /**
+     * Executa uma ação no banco de uma Empresa fora de uma rota de Empresa: a Plataforma cadastrando o
+     * Gestor (T3.2) ou o login lendo o Perfil (T4.1). Ao fim, a thread volta ao que era, mesmo com
+     * exceção. Dentro da MESMA Empresa, só executa; com OUTRA Empresa já na thread, recusa: uma ação nunca
+     * troca de banco no meio (isolamento entre tenants).
+     */
+    public static <T> T callAs(String slug, Supplier<T> action) {
+        String previous = CURRENT.get();
+        if (previous != null && !previous.equals(slug)) {
+            throw new IllegalStateException("a thread já está na Empresa " + previous + "; não troca para " + slug);
+        }
+        CURRENT.set(slug);
+        try {
+            return action.get();
+        } finally {
+            if (previous == null) {
+                CURRENT.remove();
+            }
+        }
     }
 
     static void set(String slug) {

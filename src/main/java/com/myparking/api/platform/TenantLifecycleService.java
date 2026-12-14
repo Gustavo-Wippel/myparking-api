@@ -31,13 +31,13 @@ public class TenantLifecycleService {
     }
 
     /** 409 se a Empresa não estiver ACTIVE ou FAILED; 400 sem motivo (validado no DTO). */
-    public Tenant suspend(UUID id, String reason) {
-        return changeStatus(id, reason, tenant -> tenant.suspend(reason));
+    public Tenant suspend(UUID id, String reason, UUID changedBy) {
+        return changeStatus(id, reason, tenant -> tenant.suspend(reason, changedBy));
     }
 
     /** 409 se não estiver SUSPENDED, ou se nunca foi provisionada. O motivo é opcional. */
-    public Tenant reactivate(UUID id, String reason) {
-        return changeStatus(id, reason, tenant -> tenant.reactivate(reason));
+    public Tenant reactivate(UUID id, String reason, UUID changedBy) {
+        return changeStatus(id, reason, tenant -> tenant.reactivate(reason, changedBy));
     }
 
     /**

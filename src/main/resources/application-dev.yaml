@@ -12,11 +12,21 @@ spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/autenticador
 
+  mail:
+    # O Mailpit do docker-compose.yml: sem TLS, sem login.
+    host: localhost
+    port: 1025
+    properties:
+      "[mail.smtp.starttls.required]": false
+
 myparking:
   provisioning:
     # O postgres-tenants do docker-compose.yml.
     host: localhost
     port: 5433
+  mail:
+    # O front do dev (Vite). Os links dos e-mails apontam para ele.
+    front-url: http://localhost:5173
 
 logging:
   structured:
@@ -25,6 +35,6 @@ logging:
       console: ""
   pattern:
     # Encaixado pelo Boot logo depois do nome da thread em cada linha de texto.
-    # %X{requestId:-} e %X{tenant:-} leem o MDC; o ":-" evita imprimir "null" quando não há valor
-    # (fora de uma requisição, ou numa rota sem Empresa).
-    correlation: "[%X{requestId:-}] [%X{tenant:-}] "
+    # %X{requestId:-}, %X{tenant:-} e %X{user:-} leem o MDC; o ":-" evita imprimir "null" quando não há valor
+    # (fora de uma requisição, numa rota sem Empresa ou sem Sessão).
+    correlation: "[%X{requestId:-}] [%X{tenant:-}] [%X{user:-}] "

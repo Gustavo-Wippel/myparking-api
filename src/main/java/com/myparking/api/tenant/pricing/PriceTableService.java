@@ -5,6 +5,7 @@ import com.myparking.api.tenant.pricing.dto.PriceTableRequest;
 import com.myparking.api.tenant.unit.Unit;
 import com.myparking.api.tenant.unit.UnitNotFoundException;
 import com.myparking.api.tenant.unit.UnitRepository;
+import com.myparking.api.tenant.unit.UnitScope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -23,8 +24,11 @@ public class PriceTableService {
     private final UnitRepository units;
     private final PriceTableVersionRepository versions;
     private final Clock clock;
+    private final UnitScope scope;
 
-    public PriceTableService(UnitRepository units, PriceTableVersionRepository versions, Clock clock) {
+    public PriceTableService(UnitRepository units, PriceTableVersionRepository versions, Clock clock,
+                             UnitScope scope) {
+        this.scope = scope;
         this.units = units;
         this.versions = versions;
         this.clock = clock;
@@ -47,8 +51,8 @@ public class PriceTableService {
      */
     @TenantTransactional(readOnly = true)
     public PriceTableVersion current(long unitId) {
-        if (!units.existsById(unitId)) {
-            throw new UnitNotFoundException();
+        if (!units.existsById(unitId) || !scope.reaches(unitId)) {
+            throw new UnitNotFoundException(); // a alheia do Operador, como a inexistente (RN-15)
         }
         return versions.findFirstByUnit_IdOrderByValidFromDescIdDesc(unitId)
                 .orElseThrow(PriceTableNotFoundException::new);

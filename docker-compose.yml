@@ -50,6 +50,16 @@ services:
       timeout: 3s
       retries: 10
 
+  # Servidor de e-mail falso (T3.1): recebe pelo SMTP (1025) e guarda tudo, sem entregar a ninguém. Os
+  # e-mails (Convites, redefinições de senha) aparecem em http://localhost:8025. Sem volume: some ao
+  # remover o container, de propósito.
+  mailpit:
+    image: axllent/mailpit:v1.35
+    container_name: myparking-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
 volumes:
   auth-data:
   tenants-data:
