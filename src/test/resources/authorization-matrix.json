@@ -54,6 +54,9 @@
      "allowed": ["MANAGER", "ADMIN_IN_TENANT"]},
     {"route": "DELETE /users/{id}/membership", "path": "/users/{newOperator}/membership", "success": 204,
      "allowed": ["MANAGER", "ADMIN_IN_TENANT"]},
+    {"route": "PUT /users/{id}/units", "path": "/users/{newOperator}/units", "success": 200,
+     "body": {"unitIds": []},
+     "allowed": ["MANAGER", "ADMIN_IN_TENANT"]},
     {"route": "POST /users/{id}/invitation", "path": "/users/{newOperator}/invitation", "success": 204,
      "allowed": ["MANAGER", "ADMIN_IN_TENANT"]},
 

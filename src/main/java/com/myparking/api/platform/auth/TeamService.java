@@ -9,6 +9,8 @@ import com.myparking.api.tenant.user.TenantRole;
 import com.myparking.api.tenant.user.TenantUser;
 import com.myparking.api.tenant.user.TenantUserService;
 import com.myparking.api.tenant.user.UserNotFoundException;
+import com.myparking.api.tenant.unit.UnitAssignmentService;
+import com.myparking.api.tenant.unit.UnitsOnlyForOperatorsException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -16,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -50,15 +53,17 @@ public class TeamService {
     private final MembershipRepository memberships;
     private final SessionService sessions;
     private final TenantUserService tenantUsers;
+    private final UnitAssignmentService unitAssignments;
     private final TransactionTemplate authTransaction;
 
     public TeamService(UserRepository users, MembershipRepository memberships, SessionService sessions,
-                       TenantUserService tenantUsers,
+                       TenantUserService tenantUsers, UnitAssignmentService unitAssignments,
                        @Qualifier("authTransactionManager") PlatformTransactionManager authTransactions) {
         this.users = users;
         this.memberships = memberships;
         this.sessions = sessions;
         this.tenantUsers = tenantUsers;
+        this.unitAssignments = unitAssignments;
         this.authTransaction = new TransactionTemplate(authTransactions);
     }
 
@@ -85,8 +90,11 @@ public class TeamService {
                 memberships.findById(key).ifPresent(membership -> membership.setConsultant(false));
             }
         });
-        // 2. O banco da Empresa.
-        TenantUser changed = TenantContext.callAs(tenant.slug(), () -> tenantUsers.changeRole(targetId, role));
+        // 2. O banco da Empresa: as Unidades saem antes (o lado restritivo), e o Perfil muda.
+        TenantUser changed = TenantContext.callAs(tenant.slug(), () -> {
+            unitAssignments.clear(targetId);
+            return tenantUsers.changeRole(targetId, role);
+        });
         // 3. Se vira Consultor, a marca por último (o lado permissivo).
         if (role == TenantRole.CONSULTANT) {
             authTransaction.executeWithoutResult(status ->
@@ -109,10 +117,25 @@ public class TeamService {
         });
         // 2. O banco da Empresa: desligado, nunca apagado.
         TenantContext.callAs(tenant.slug(), () -> {
+            unitAssignments.clear(targetId);
             tenantUsers.deactivate(targetId);
             return null;
         });
         log.info("Vínculo do Usuário {} com a Empresa {} revogado por {}", targetId, tenant.slug(), actorId);
+    }
+
+    /**
+     * Troca as Unidades do Operador (RN-15). Gestor e Consultor alcançam todas: {@code 409}. Não encerra
+     * Sessões: o alcance é lido a cada requisição, e a próxima do Operador já vê a mudança.
+     */
+    public List<Long> assignUnits(TenantRef tenant, UUID targetId, List<Long> unitIds, UUID actorId) {
+        TenantUser target = activeIn(tenant, targetId);
+        if (target.getRole() != TenantRole.OPERATOR) {
+            throw new UnitsOnlyForOperatorsException();
+        }
+        List<Long> assigned = TenantContext.callAs(tenant.slug(), () -> unitAssignments.replace(targetId, unitIds));
+        log.info("Unidades do Operador {} na Empresa {} trocadas por {}", targetId, tenant.slug(), actorId);
+        return assigned;
     }
 
     private TenantUser activeIn(TenantRef tenant, UUID userId) {

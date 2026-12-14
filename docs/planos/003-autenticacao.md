@@ -214,7 +214,7 @@ Ao fim desta fase: o **Gestor** administra a equipe, e cada **Perfil** só faz o
   - **Aceite:** um teste parametrizado percorre a matriz inteira (**Perfil** × ação) e confere `2xx` onde é permitido e `403` onde não é; uma mutação (tirar um `@PreAuthorize`) faz o teste falhar. (RF-11, RN-14)
   - **Verificar:** `./mvnw verify`
 
-- [ ] **T5.4: O Operador e as suas Unidades**
+- [x] **T5.4: O Operador e as suas Unidades**
   - **O que:**
     - Migration `operator_unit` (`user_id`, `unit_id`, chaves estrangeiras) e `PUT /users/{id}/units`.
     - O **Operador** só alcança as **Unidades** dele: as listas filtram, e uma **Unidade** ou **Estadia** alheia responde `404`, como uma inexistente.
@@ -651,7 +651,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **Fica para a T6.1:** o aceite "as Estadias do revogado continuam com o nome dele". Hoje a Estadia ainda não grava quem fez o check-in (`check_in_by`). O que esta tarefa garante é a base disso: o cadastro nunca é apagado.
   - **Verificação:** 304 testes unitários e 127 de integração verdes. O log tem só ids. O teste ponta a ponta no `dev` fica para o fim da Fase 5, com as duas `V7` juntas.
 
-- **2026-12-14, T5.3:**
+- **2026-12-14, T5.3** (commit 6258dc2):
   - **Referências:** o OWASP *Authorization Testing Automation Cheat Sheet* e a doc de *Method Security* do Spring Security 7. O OWASP recomenda formalizar a matriz num arquivo "pivot" legível por gente e por programa e gerar dele os testes: quem está listado recebe o código de sucesso, quem não está recebe `403`. A doc do Spring diz que a anotação do método substitui a da classe e mostra as meta-anotações.
   - **Decisão nova, por princípio:** as expressões da RN-14 ficam em constantes, em `shared/security/Permissions`:
     - `MANAGER`;
@@ -672,3 +672,43 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **Para estudar:** o `@PreAuthorize` roda quando o método do controller é chamado, depois do Spring MVC ler e validar o corpo (`@Valid`). Um Operador que manda um corpo inválido para `POST /units` recebe `400`, e não `403`. Revela só as regras de validação, a quem já tem Sessão na Empresa. Não mudei nada: fechar isso exigiria a regra por URL no `SecurityConfig`, longe do código. Fica para a sua revisão.
   - **Para a T5.4:** a matriz vai precisar atribuir a Unidade da matriz ao Operador, que passa a enxergar só as Unidades dele.
   - **Verificação:** 304 testes unitários e 249 de integração verdes (o `AuthorizationMatrixIT` tem 122).
+
+- **2026-12-14, T5.4:**
+  - **O que entrou:**
+    - a `V7__operator_unit.sql` (banco da Empresa): uma tabela de ligação com as duas chaves estrangeiras e um índice no `unit_id`;
+    - a entidade `OperatorUnit`, com chave composta;
+    - `PUT /users/{id}/units`, que troca o conjunto inteiro (uma lista vazia tira todas) e responde `200 {"unitIds":[...]}`;
+    - a lista da equipe ganhou `unitIds`.
+  - **O alcance (o BOLA do OWASP):**
+    - Um novo `UnitScope` lê as Unidades do Operador no banco da Empresa a cada requisição. Elas não vão no JWT: a mudança vale na próxima requisição, sem novo login e sem encerrar Sessões. O teste prova isso.
+    - Os services conferem o alcance no mesmo ponto em que já conferiam se a Unidade existe:
+      - a Unidade, a Tabela de preços, a lista de Estadias e o check-in, numa Unidade alheia, dão `404 UNIT_NOT_FOUND`;
+      - a Estadia e o checkout, numa Estadia alheia, dão `404 STAY_NOT_FOUND`.
+    - O corpo é o mesmo de uma inexistente, menos `instance` e `requestId`, e o teste compara os dois.
+    - Gestor, Consultor e Admin não têm restrição, nem consulta a mais.
+    - O que roda sem requisição, como a subida da API, também não tem restrição. Todas as rotas HTTP exigem Sessão.
+  - **No checkout:** o alcance é conferido logo depois da leitura com trava e antes das regras do domínio. O Operador não descobre nem se a Estadia alheia já foi encerrada.
+  - **Decisão nova:** atribuir Unidades a quem não é Operador dá `409 UNITS_ONLY_FOR_OPERATORS`. Uma Unidade inexistente dá `404 UNIT_NOT_FOUND` e nada é gravado. Ids repetidos viram um só.
+  - **Decisão nova, o lado restritivo primeiro:** mudar o Perfil ou revogar o Vínculo tira as Unidades, antes de mudar o cadastro e numa transação à parte. Assim nada antigo volta a valer se a pessoa voltar a ser Operador. Se a mudança cair no meio, o pior caso é um Operador sem Unidades.
+  - **Risco aceito**, como a D34: duas trocas simultâneas de Unidades para o mesmo Operador podem colidir na chave primária, e uma delas responde `500`.
+  - **Pacotes:** `OperatorUnit`, `UnitScope` e `UnitAssignmentService` ficaram em `tenant.unit`, porque respondem "que Unidades esta pessoa alcança". O `TeamService` confere o Perfil. Assim não há ciclo entre `tenant.unit` e `tenant.user`. O `CurrentSession` (em `shared/security`) lê o Perfil do `SecurityContext`.
+  - **Testes:**
+    - o `OperatorUnitsIT` é novo e tem 5 testes:
+      - sem Unidade, as listas vêm vazias, e a Unidade alheia dá o mesmo corpo que a inexistente;
+      - o Operador vê e opera só as dele: 404 em Unidade, Tabela, Estadias, check-in, Estadia e checkout alheios, e a Estadia alheia continua aberta;
+      - a mudança vale na próxima requisição;
+      - as regras da atribuição;
+      - a mudança de Perfil tira as Unidades;
+    - o `UnitScopeTest` (unitário) é novo e tem 3 testes;
+    - a matriz ganhou a rota nova (25 rotas). O Operador da matriz recebe a Unidade dela.
+  - **Verificação:**
+    - 307 testes unitários e 259 de integração verdes.
+    - No `dev`, as duas `V7` rodaram: a do autenticador e a do banco das Empresas, na demo-a e na demo-b.
+    - O smoke test usou um Operador de teste novo (`smoke-op-<ts>`), cadastrado pelo Admin na demo-a:
+      - Convite aceito, login;
+      - sem Unidade: `[]`;
+      - a Unidade alheia: `404 UNIT_NOT_FOUND`;
+      - depois de atribuir a Unidade 1, ela responde `200`;
+      - `/users` para o Operador: `403 ACCESS_DENIED`;
+      - o Gestor vê `unitIds`.
+    - O log tem só ids, sem e-mail nem token.

@@ -10,6 +10,7 @@ import com.myparking.api.tenant.stay.dto.CheckInRequest;
 import com.myparking.api.tenant.unit.Unit;
 import com.myparking.api.tenant.unit.UnitNotFoundException;
 import com.myparking.api.tenant.unit.UnitRepository;
+import com.myparking.api.tenant.unit.UnitScope;
 import com.myparking.api.vehicle.VehicleCatalog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,10 +41,12 @@ public class StayService {
     private final StayRepository stays;
     private final VehicleCatalog catalog;
     private final Clock clock;
+    private final UnitScope scope;
 
     public StayService(UnitRepository units, PriceTableVersionRepository priceTables, StayRepository stays,
-                       VehicleCatalog catalog, Clock clock) {
+                       VehicleCatalog catalog, Clock clock, UnitScope scope) {
         this.units = units;
+        this.scope = scope;
         this.priceTables = priceTables;
         this.stays = stays;
         this.catalog = catalog;
@@ -53,7 +56,7 @@ public class StayService {
     /**
      * O Check-in. As checagens vão do erro do cliente ao estado da Unidade:
      * <ol>
-     *   <li>a Unidade existe ({@code 404});</li>
+     *   <li>a Unidade existe e está ao alcance de quem pede ({@code 404} nos dois casos, RN-15);</li>
      *   <li>marca e modelo estão no Catálogo ({@code 400}, RN-04); o tipo vem do modelo (RN-05);</li>
      *   <li>a Unidade tem Tabela de preços ({@code 409}, RN-02), e a vigente fica na Estadia (RN-09);</li>
      *   <li>a placa não tem Estadia em aberto nesta Unidade ({@code 409}, RN-07).</li>
@@ -66,6 +69,7 @@ public class StayService {
      */
     @TenantTransactional
     public Stay checkIn(long unitId, CheckInRequest request) {
+        scope.require(unitId);
         Unit unit = units.findById(unitId).orElseThrow(UnitNotFoundException::new);
         VehicleCatalog.Entry vehicle = catalog.find(request.brand(), request.model())
                 .orElseThrow(StayService::notInCatalog);
@@ -88,6 +92,7 @@ public class StayService {
     /** As Estadias em aberto da Unidade, da mais antiga para a mais nova (RF-08). */
     @TenantTransactional(readOnly = true)
     public List<Stay> listOpen(long unitId) {
+        scope.require(unitId);
         if (!units.existsById(unitId)) {
             throw new UnitNotFoundException();
         }
@@ -96,7 +101,16 @@ public class StayService {
 
     @TenantTransactional(readOnly = true)
     public Stay get(long stayId) {
-        return stays.findById(stayId).orElseThrow(StayNotFoundException::new);
+        return stays.findById(stayId).filter(this::reachable).orElseThrow(StayNotFoundException::new);
+    }
+
+    /**
+     * A Estadia de uma Unidade fora do alcance do Operador responde como uma inexistente ({@code 404
+     * STAY_NOT_FOUND}, RN-15). No Checkout, a checagem vem logo depois da leitura com trava, antes de
+     * qualquer regra do domínio: o Operador não descobre nem se a Estadia alheia já foi encerrada.
+     */
+    private boolean reachable(Stay stay) {
+        return scope.restriction().map(units -> units.contains(stay.getUnit().getId())).orElse(true);
     }
 
     /**
@@ -114,7 +128,7 @@ public class StayService {
     public Stay checkOut(long stayId) {
         Stay stay;
         try {
-            stay = stays.findByIdForCheckout(stayId).orElseThrow(StayNotFoundException::new);
+            stay = stays.findByIdForCheckout(stayId).filter(this::reachable).orElseThrow(StayNotFoundException::new);
         } catch (PessimisticLockingFailureException e) {
             throw new ConflictException("STAY_BUSY", "A Estadia está em processamento; tente novamente.", e);
         }

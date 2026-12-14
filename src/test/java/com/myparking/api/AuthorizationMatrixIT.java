@@ -78,7 +78,11 @@ class AuthorizationMatrixIT extends AbstractIntegrationTest {
         stay = openStay();
 
         sessions.put("MANAGER", login(managerEmail(MATRIX), MANAGER_PASSWORD).headers());
-        sessions.put("OPERATOR", login(member("OPERATOR"), PASSWORD).headers());
+        String operator = member("OPERATOR");
+        String operatorId = uuidOf(manager(HttpMethod.GET, "/users", null), operator);
+        assertThat(manager(HttpMethod.PUT, "/users/" + operatorId + "/units", "{\"unitIds\":[" + unit + "]}").status())
+                .as("o Operador alcança a Unidade da matriz (RN-15)").isEqualTo(200);
+        sessions.put("OPERATOR", login(operator, PASSWORD).headers());
         sessions.put("CONSULTANT", login(member("CONSULTANT"), PASSWORD).headers());
         sessions.put("ADMIN_IN_TENANT", login(ADMIN_EMAIL, ADMIN_PASSWORD, MATRIX).headers());
         sessions.put("PLATFORM_ADMIN", login(ADMIN_EMAIL, ADMIN_PASSWORD).headers());
@@ -219,6 +223,14 @@ class AuthorizationMatrixIT extends AbstractIntegrationTest {
     private static String numericId(Reply created) {
         assertThat(created.status()).as(created.body()).isEqualTo(201);
         return created.body().replaceAll("^\\{\"id\":(\\d+),.*", "$1");
+    }
+
+    /** O id do Usuário com este e-mail, na lista da equipe. */
+    private static String uuidOf(Reply team, String email) {
+        Matcher id = Pattern.compile("\"id\":\"([^\"]+)\",\"name\":\"[^\"]*\",\"email\":\"" + Pattern.quote(email) + "\"")
+                .matcher(team.body());
+        assertThat(id.find()).as("%s na lista: %s", email, team.body()).isTrue();
+        return id.group(1);
     }
 
     private static String uuidId(Reply created) {

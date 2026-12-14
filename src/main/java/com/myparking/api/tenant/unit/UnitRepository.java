@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface UnitRepository extends JpaRepository<Unit, Long> {
@@ -25,4 +26,10 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
     boolean existsByNameIgnoringCaseInAnotherUnit(@Param("name") String name, @Param("id") long id);
 
     List<Unit> findAllByOrderByNameAsc();
+
+    /** As Unidades do Operador (RN-15), na mesma ordem da lista completa. */
+    List<Unit> findAllByIdInOrderByNameAsc(Collection<Long> ids);
+
+    /** Quantas destas Unidades existem: para recusar uma atribuição com uma Unidade inexistente. */
+    long countByIdIn(Collection<Long> ids);
 }

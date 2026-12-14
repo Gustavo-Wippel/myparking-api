@@ -27,8 +27,10 @@ public class UnitService {
 
     private final UnitRepository repository;
     private final Clock clock;
+    private final UnitScope scope;
 
-    public UnitService(UnitRepository repository, Clock clock) {
+    public UnitService(UnitRepository repository, Clock clock, UnitScope scope) {
+        this.scope = scope;
         this.repository = repository;
         this.clock = clock;
     }
@@ -87,13 +89,21 @@ public class UnitService {
         }
     }
 
+    /**
+     * As Unidades ao alcance de quem pede, por nome: todas, ou só as do Operador (RN-15). Sem nenhuma
+     * atribuída, a lista vem vazia, sem consultar a tabela unit.
+     */
     @TenantTransactional(readOnly = true)
     public List<Unit> list() {
-        return repository.findAllByOrderByNameAsc();
+        return scope.restriction()
+                .map(ids -> ids.isEmpty() ? List.<Unit>of() : repository.findAllByIdInOrderByNameAsc(ids))
+                .orElseGet(repository::findAllByOrderByNameAsc);
     }
 
+    /** A Unidade; {@code 404} se não existe OU se está fora do alcance do Operador (RN-15), com o mesmo corpo. */
     @TenantTransactional(readOnly = true)
     public Unit get(long id) {
+        scope.require(id);
         return repository.findById(id).orElseThrow(UnitNotFoundException::new);
     }
 

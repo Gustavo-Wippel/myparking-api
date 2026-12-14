@@ -29,7 +29,8 @@ class UnitServiceTest {
     private static final Instant NOW = Instant.parse("2026-12-10T13:45:30Z");
 
     private final UnitRepository repository = mock(UnitRepository.class);
-    private final UnitService service = new UnitService(repository, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final UnitService service = new UnitService(repository, Clock.fixed(NOW, ZoneOffset.UTC),
+            new UnitScope(mock(OperatorUnitRepository.class))); // sem Sessão: sem restrição
 
     @Test
     void createsWithTheNameTrimmedTheStateInUpperCaseAndTheTimeOfTheClock() {

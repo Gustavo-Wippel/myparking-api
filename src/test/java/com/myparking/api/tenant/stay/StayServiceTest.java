@@ -8,7 +8,9 @@ import com.myparking.api.tenant.pricing.PriceTableVersionRepository;
 import com.myparking.api.tenant.stay.dto.CheckInRequest;
 import com.myparking.api.tenant.unit.Unit;
 import com.myparking.api.tenant.unit.UnitNotFoundException;
+import com.myparking.api.tenant.unit.OperatorUnitRepository;
 import com.myparking.api.tenant.unit.UnitRepository;
+import com.myparking.api.tenant.unit.UnitScope;
 import com.myparking.api.vehicle.VehicleCatalog;
 import com.myparking.api.vehicle.VehicleType;
 import org.hibernate.exception.ConstraintViolationException;
@@ -42,7 +44,8 @@ class StayServiceTest {
     private final StayRepository stays = mock(StayRepository.class);
     private final VehicleCatalog catalog = mock(VehicleCatalog.class);
     private final StayService service =
-            new StayService(units, priceTables, stays, catalog, Clock.fixed(NOW, ZoneOffset.UTC));
+            new StayService(units, priceTables, stays, catalog, Clock.fixed(NOW, ZoneOffset.UTC),
+                    new UnitScope(mock(OperatorUnitRepository.class))); // sem Sessão: sem restrição
 
     private final Unit centro = new Unit("Centro", "Rua XV, 100", "Joinville", "SC", NOW);
     private final PriceTableVersion table = new PriceTableVersion(centro, RATES, RATES, NOW.minusSeconds(60));

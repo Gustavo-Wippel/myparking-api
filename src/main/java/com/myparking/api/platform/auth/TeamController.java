@@ -7,8 +7,11 @@ import com.myparking.api.platform.auth.UserRegistrationService.TenantRef;
 import com.myparking.api.platform.auth.dto.ChangeRoleRequest;
 import com.myparking.api.platform.auth.dto.NewTeamMemberRequest;
 import com.myparking.api.platform.auth.dto.TeamMemberResponse;
+import com.myparking.api.platform.auth.dto.UnitAssignmentRequest;
+import com.myparking.api.platform.auth.dto.UnitAssignmentResponse;
 import com.myparking.api.platform.dto.RegisteredUserResponse;
 import com.myparking.api.tenancy.TenantContext;
+import com.myparking.api.tenant.unit.UnitAssignmentService;
 import com.myparking.api.tenant.user.TenantRole;
 import com.myparking.api.tenant.user.TenantUser;
 import com.myparking.api.tenant.user.TenantUserService;
@@ -29,6 +32,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -52,11 +56,13 @@ public class TeamController {
     private final UserRegistrationService registrations;
     private final TeamService team;
     private final TenantUserService tenantUsers;
+    private final UnitAssignmentService unitAssignments;
     private final UserRepository users;
     private final TenantRepository tenants;
 
     public TeamController(UserRegistrationService registrations, TeamService team, TenantUserService tenantUsers,
-                          UserRepository users, TenantRepository tenants) {
+                          UnitAssignmentService unitAssignments, UserRepository users, TenantRepository tenants) {
+        this.unitAssignments = unitAssignments;
         this.registrations = registrations;
         this.team = team;
         this.tenantUsers = tenantUsers;
@@ -81,11 +87,13 @@ public class TeamController {
     @GetMapping
     public List<TeamMemberResponse> list() {
         List<TenantUser> members = tenantUsers.list();
+        Map<UUID, List<Long>> units = unitAssignments.byUser();
         Set<UUID> pending = users.findAllById(members.stream().map(TenantUser::getId).toList()).stream()
                 .filter(user -> user.getPasswordHash().isEmpty())
                 .map(User::getId)
                 .collect(Collectors.toSet());
-        return members.stream().map(user -> TeamMemberResponse.of(user, pending.contains(user.getId()))).toList();
+        return members.stream().map(user -> TeamMemberResponse.of(user, pending.contains(user.getId()),
+                units.getOrDefault(user.getId(), List.of()))).toList();
     }
 
     /**
@@ -97,7 +105,7 @@ public class TeamController {
                                          @AuthenticationPrincipal Jwt manager) {
         TenantUser changed = team.changeRole(currentTenant(), id, TenantRole.valueOf(request.role()), idOf(manager));
         boolean pending = users.findById(id).map(user -> user.getPasswordHash().isEmpty()).orElse(false);
-        return TeamMemberResponse.of(changed, pending);
+        return TeamMemberResponse.of(changed, pending, List.of()); // a mudança tira as Unidades (T5.4)
     }
 
     /**
@@ -108,6 +116,16 @@ public class TeamController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void revoke(@PathVariable UUID id, @AuthenticationPrincipal Jwt manager) {
         team.revoke(currentTenant(), id, idOf(manager));
+    }
+
+    /**
+     * Troca as Unidades do Operador (RN-15): {@code 200} com as que ficaram. A próxima requisição dele já
+     * alcança só elas, sem novo login.
+     */
+    @PutMapping("/{id}/units")
+    public UnitAssignmentResponse assignUnits(@PathVariable UUID id, @Valid @RequestBody UnitAssignmentRequest request,
+                                              @AuthenticationPrincipal Jwt manager) {
+        return new UnitAssignmentResponse(team.assignUnits(currentTenant(), id, request.unitIds(), idOf(manager)));
     }
 
     /** Reenvia o Convite (RN-12): {@code 204}; o link anterior deixa de valer. */
