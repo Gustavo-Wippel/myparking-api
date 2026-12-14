@@ -65,6 +65,9 @@ abstract class AbstractIntegrationTest {
     static final String PLATFORM_KEY = randomSecret();
     private static final String CREDENTIALS_KEY = Base64.getEncoder().encodeToString(randomBytes(32));
     static final String JWT_SECRET = Base64.getEncoder().encodeToString(randomBytes(32));
+    /** O primeiro Admin (RN-18), criado pelo AdminBootstrap na subida do contexto de teste. */
+    static final String ADMIN_EMAIL = "admin@myparking.test";
+    static final String ADMIN_PASSWORD = "Admin-" + randomSecret() + "-9!";
 
     static final PostgreSQLContainer AUTH = new PostgreSQLContainer("postgres:17")
             .withDatabaseName("autenticador")
@@ -102,6 +105,8 @@ abstract class AbstractIntegrationTest {
         registry.add("myparking.crypto.tenant-credentials-key", () -> CREDENTIALS_KEY);
         registry.add("myparking.platform.key", () -> PLATFORM_KEY);
         registry.add("myparking.jwt.secret", () -> JWT_SECRET);
+        registry.add("myparking.admin.email", () -> ADMIN_EMAIL);
+        registry.add("myparking.admin.password", () -> ADMIN_PASSWORD);
     }
 
     /**
@@ -139,6 +144,11 @@ abstract class AbstractIntegrationTest {
         TenantConnectionView tenant = registry.findConnection(slug).orElseThrow();
         return DriverManager.getConnection(tenant.jdbcUrl(), tenant.dbUsername(),
                 cipher.decrypt(tenant.dbPasswordEncrypted(), tenant.slug()));
+    }
+
+    /** Uma conexão JDBC direta ao autenticador, com o login da API (parking_auth_app). */
+    static Connection authDatabase() throws SQLException {
+        return DriverManager.getConnection(AUTH.getJdbcUrl(), "parking_auth_app", AUTH_APP_PASSWORD);
     }
 
     /** Cria uma Empresa pelo fluxo real (banco, login, migrations, senha cifrada) e confere que ficou ACTIVE. */

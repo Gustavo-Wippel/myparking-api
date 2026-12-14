@@ -61,6 +61,11 @@ myparking:
     secret: ${JWT_SECRET}
     issuer: myparking
     audience: myparking-api
+  admin:
+    # O primeiro Admin da plataforma (RN-18): usado só se ainda não existir nenhum. Sem Admin e sem
+    # estas variáveis, a API não sobe (AdminBootstrap). Depois de criado, podem sair do ambiente.
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
   crypto:
     # Chave AES-256 (Base64 de 32 bytes) das senhas dos bancos das Empresas. Sem valor padrão:
     # o CredentialCipher valida na inicialização e a API não sobe sem uma chave válida.

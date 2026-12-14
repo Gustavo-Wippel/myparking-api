@@ -53,7 +53,7 @@ Ao fim desta fase: o Spring Security está na API sem mudar o comportamento atua
   - **Aceite:** o hash começa com `{argon2}`; a mesma senha gera hashes diferentes; `matches` confere; as regras recusam cada caso com a mensagem certa, inclusive 14 e 65 caracteres e uma senha da lista. (RN-13, ADR 0016)
   - **Verificar:** `./mvnw test`
 
-- [ ] **T1.3: Usuários no autenticador e o primeiro Admin**
+- [x] **T1.3: Usuários no autenticador e o primeiro Admin**
   - **O que:**
     - Migration `V2__auth.sql` com `app_user` (id UUID v7, e-mail com índice único sobre `lower(email)`, hash da senha que pode ser nulo até o **Convite** ser aceito, `platform_admin`, datas), `membership` (`user_id`, `tenant_id`, par único) e `user_session` (id, `user_id`, `tenant_id` que pode ser nulo, `created_at`, `expires_at`, `revoked_at`, motivo); `tenant_status_history.changed_by` com chave estrangeira para `app_user`, nula nas linhas antigas.
     - Entidades e repositórios em `platform.auth`.
@@ -307,7 +307,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **Adiantado da T2.1/T2.2:** o `JwtEncoder` e o `JwtDecoder` (só HS256, com `iss` e `aud` conferidos) já existem em `JwtConfig`. Com um `JwtDecoder` próprio, o Spring Boot não cria o usuário em memória com senha gerada (o log não tem "generated security password").
   - Verificação: 236 testes unitários (8 novos da `JwtPropertiesTest`) e 47 de integração verdes, sem mudar nenhum teste existente além de passar a chave ao `AbstractIntegrationTest`.
 
-- **2026-12-14, T1.2:**
+- **2026-12-14, T1.2** (commit 2a67593):
   - `PasswordConfig`: `DelegatingPasswordEncoder` com o Argon2id (`m=19456 KiB, t=2, p=1`), o mínimo do OWASP Password Storage Cheat Sheet. O padrão do Spring (`defaultsForSpringSecurity_v5_8`, 16 MiB) fica abaixo desse mínimo. BouncyCastle `bcprov-jdk18on` 1.87, com versão fixa no `pom.xml`, porque o Spring Boot não a gerencia.
   - **Decisão nova (segue o NIST, que já é a base da ADR 0016):** a senha é normalizada em NFC antes do hash e antes de contar os caracteres (SP 800-63B-4, 3.1.1.2). Sem isso, "é" digitado em outro teclado não conferiria.
   - `PasswordPolicy` (RN-13):
@@ -318,3 +318,18 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **Decisão nova:** a senha também não pode ser igual ao e-mail do próprio Usuário, inteiro ou só a parte antes do @. É uma "palavra do contexto" do NIST. O nome do serviço sozinho ("myparking") já fica abaixo dos 15 caracteres.
   - Os erros saem como `400 VALIDATION_ERROR`, no formato `errors` da validação de campos, todos de uma vez, sem a senha.
   - Verificação: 18 testes novos (`PasswordConfigTest` e `PasswordPolicyTest`).
+
+- **2026-12-14, T1.3:**
+  - `V2__auth.sql` com `app_user`, `membership`, `user_session` e `tenant_status_history.changed_by`.
+  - **Decisão nova (mesma RN-01, outro meio):** o e-mail é gravado já normalizado (sem espaços nas pontas e em minúsculas, com `Locale.ROOT`). Uma CHECK no banco garante isso, e um `UNIQUE` simples passa a valer como "sem diferenciar maiúsculas". O plano previa um índice de expressão sobre `lower(email)`. Assim as buscas usam o índice direto, e um e-mail fora do padrão gravado por fora da API é recusado.
+  - **Acréscimo:** a coluna `user_session.revoke_reason` registra por que a Sessão foi encerrada (logout, troca de senha, revogação). Uma CHECK exige o motivo em toda Sessão encerrada e o proíbe nas ativas.
+  - **Decisão nova:** `shared.id.UuidV7` gera o id do Usuário antes de gravar (RFC 9562, 5.7), porque esse id é gravado primeiro no banco da Empresa (RN-19). O `@UuidGenerator` do Hibernate só gera o id ao persistir. O `@Version` nulo faz o Spring Data tratar a entidade como nova (um `persist`, sem SELECT antes).
+  - **Entidades:** só a `User` nesta tarefa. A `Membership` e a `Session` entram nas tarefas que as usam (T2.1 e T3.2). As tabelas já existem na V2.
+  - **`AdminBootstrap`** (`ApplicationRunner`, o primeiro a rodar):
+    - sem nenhum Admin e sem `ADMIN_EMAIL`, ou com uma senha fora da RN-13, a API não sobe;
+    - a mensagem de erro lista as regras quebradas, nunca a senha;
+    - um `ADMIN_EMAIL` que pertence a um Usuário comum é recusado;
+    - com o Admin já criado, as variáveis são ignoradas.
+  - **Verificação:**
+    - 263 testes unitários e 52 de integração verdes. Os novos são o `UuidV7Test`, o `AdminBootstrapTest` e o `AdminBootstrapIT`, que testa as restrições do banco direto pelo JDBC.
+    - No `dev`, a V2 rodou sobre o banco existente e o Admin nasceu com `{argon2}$argon2id$v=19$m=19456,t=2,p=1$...`.
