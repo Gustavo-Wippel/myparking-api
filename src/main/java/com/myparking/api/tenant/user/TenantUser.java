@@ -88,6 +88,21 @@ public class TenantUser {
         this.updatedAt = now;
     }
 
+    /** O Perfil muda no lugar (RN-10, D14): o Vínculo é o cargo. */
+    public void changeRole(TenantRole role, Instant now) {
+        this.role = Objects.requireNonNull(role);
+        this.updatedAt = now;
+    }
+
+    /**
+     * O Vínculo foi revogado (RN-19): o cadastro fica, inativo, porque as Estadias apontam para ele; nunca é
+     * apagado.
+     */
+    public void deactivate(Instant now) {
+        this.active = false;
+        this.updatedAt = now;
+    }
+
     public UUID getId() {
         return id;
     }

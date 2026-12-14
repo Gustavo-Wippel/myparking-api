@@ -4,6 +4,7 @@ import com.myparking.api.platform.TenantOptionView;
 import com.myparking.api.platform.TenantRepository;
 import com.myparking.api.platform.auth.UserRegistrationService.Registration;
 import com.myparking.api.platform.auth.UserRegistrationService.TenantRef;
+import com.myparking.api.platform.auth.dto.ChangeRoleRequest;
 import com.myparking.api.platform.auth.dto.NewTeamMemberRequest;
 import com.myparking.api.platform.auth.dto.TeamMemberResponse;
 import com.myparking.api.platform.dto.RegisteredUserResponse;
@@ -16,9 +17,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -46,13 +49,15 @@ import java.util.stream.Collectors;
 public class TeamController {
 
     private final UserRegistrationService registrations;
+    private final TeamService team;
     private final TenantUserService tenantUsers;
     private final UserRepository users;
     private final TenantRepository tenants;
 
-    public TeamController(UserRegistrationService registrations, TenantUserService tenantUsers,
+    public TeamController(UserRegistrationService registrations, TeamService team, TenantUserService tenantUsers,
                           UserRepository users, TenantRepository tenants) {
         this.registrations = registrations;
+        this.team = team;
         this.tenantUsers = tenantUsers;
         this.users = users;
         this.tenants = tenants;
@@ -74,12 +79,34 @@ public class TeamController {
      */
     @GetMapping
     public List<TeamMemberResponse> list() {
-        List<TenantUser> team = tenantUsers.list();
-        Set<UUID> pending = users.findAllById(team.stream().map(TenantUser::getId).toList()).stream()
+        List<TenantUser> members = tenantUsers.list();
+        Set<UUID> pending = users.findAllById(members.stream().map(TenantUser::getId).toList()).stream()
                 .filter(user -> user.getPasswordHash().isEmpty())
                 .map(User::getId)
                 .collect(Collectors.toSet());
-        return team.stream().map(user -> TeamMemberResponse.of(user, pending.contains(user.getId()))).toList();
+        return members.stream().map(user -> TeamMemberResponse.of(user, pending.contains(user.getId()))).toList();
+    }
+
+    /**
+     * Muda o Perfil (RN-10): {@code 200} com o Usuário como ficou. As Sessões dele nesta Empresa são
+     * encerradas, e o próximo login já traz o Perfil novo (RN-08).
+     */
+    @PutMapping("/{id}/role")
+    public TeamMemberResponse changeRole(@PathVariable UUID id, @Valid @RequestBody ChangeRoleRequest request,
+                                         @AuthenticationPrincipal Jwt manager) {
+        TenantUser changed = team.changeRole(currentTenant(), id, TenantRole.valueOf(request.role()), idOf(manager));
+        boolean pending = users.findById(id).map(user -> user.getPasswordHash().isEmpty()).orElse(false);
+        return TeamMemberResponse.of(changed, pending);
+    }
+
+    /**
+     * Revoga o Vínculo (RN-09): {@code 204}. O cadastro fica, desligado, e as Sessões dele nesta Empresa caem
+     * na hora (RN-08).
+     */
+    @DeleteMapping("/{id}/membership")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revoke(@PathVariable UUID id, @AuthenticationPrincipal Jwt manager) {
+        team.revoke(currentTenant(), id, idOf(manager));
     }
 
     /** Reenvia o Convite (RN-12): {@code 204}; o link anterior deixa de valer. */

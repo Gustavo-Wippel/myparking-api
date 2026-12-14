@@ -197,7 +197,7 @@ Ao fim desta fase: o **Gestor** administra a equipe, e cada **Perfil** só faz o
   - **Aceite:** **Operador** novo recebe o **Convite**; **Consultor** de outra **Empresa** ganha o **Vínculo** sem **Convite** e entra com a senha dele; um **Operador** ativo de outra **Empresa** dá `500`; o reenvio invalida o link anterior. (RF-08, RF-09, RN-02, RN-11, RN-12, RN-19)
   - **Verificar:** o teste de integração; Mailpit
 
-- [ ] **T5.2: Mudar Perfil e revogar Vínculo**
+- [x] **T5.2: Mudar Perfil e revogar Vínculo**
   - **O que:**
     - `PUT /users/{id}/role` e `DELETE /users/{id}/membership`, com a ordem da RN-19: encerram as **Sessões** e, na revogação, apagam o **Vínculo** no autenticador primeiro; depois mudam o `tenant_user` (na revogação, `active = false`; nunca apagado).
     - Recusas: mudar para **Operador** um **Consultor** com outra **Empresa** (RN-02); o **Gestor** mexer no **Admin**; o **Gestor** mexer em outro **Gestor** (só o **Admin**, RN-09).
@@ -585,7 +585,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     
     No banco do `dev` ficaram o "Gestor Smoke", a Unidade "Smoke T4.3" e uma Estadia aberta (`SMK4T43`) na `demo-a`.
 
-- **2026-12-14, T5.1:**
+- **2026-12-14, T5.1** (commit 4887ac1):
   - **Rotas** (só para o Gestor, com `@PreAuthorize("hasRole('MANAGER')")` na classe, P4):
     - `POST /users`: o Gestor cadastra um Operador ou concede Vínculo a um Consultor;
     - `GET /users`: a equipe, por nome, com os desligados, o Admin marcado (`platformAdmin`) e o Convite pendente (`invitationPending`, lido no autenticador numa consulta só);
@@ -615,3 +615,38 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     
     O `TenantLoginIT` grava a marca de Consultor nos Vínculos que cria.
   - **Verificação:** 304 testes unitários e 121 de integração verdes. O log tem só ids, nenhum e-mail.
+
+- **2026-12-14, T5.2:**
+  - **Rotas:**
+    - `PUT /users/{id}/role` responde `200` com o Usuário como ficou;
+    - `DELETE /users/{id}/membership` responde `204`.
+    
+    As duas ficam no `TeamController`. As regras e a ordem entre os dois bancos ficam no novo `TeamService`.
+  - **A ordem da RN-19:**
+    - **Mudar o Perfil:**
+      1. as Sessões do Usuário nesta Empresa são encerradas no autenticador (`ROLE_CHANGED`, com `WARN`);
+      2. o Perfil muda no banco da Empresa.
+    - **Revogar:**
+      1. as Sessões e o Vínculo saem juntos, numa transação do autenticador;
+      2. o cadastro é desligado no banco da Empresa (`active = false`, nunca apagado).
+    - **Repetir o pedido termina o que caiu no meio.** Na revogação, um cadastro ainda ativo sem Vínculo só é desligado.
+  - **Decisão nova, por princípio (o lado restritivo primeiro):** a marca de Consultor da T5.1 segue a mesma ordem.
+    - Deixar de ser Consultor tira a marca antes do banco da Empresa.
+    - Virar Consultor põe a marca só depois, num terceiro passo.
+    - Assim uma queda nunca deixa um Operador marcado como Consultor, o que abriria a RN-02. No pior caso, um Consultor fica sem a marca, e o Vínculo extra é recusado até a mudança ser repetida.
+  - **Recusas:**
+    - O Consultor com outra Empresa não vira Operador nem Gestor: `409 ROLE_CHANGE_CONFLICT`. É uma decisão nova: não é segredo, porque quem pede é o Gestor que concedeu o Vínculo.
+    - O cadastro do Admin não muda nem é revogado, por ninguém (RN-16): `403`.
+    - Mexer num Gestor ou promover a Gestor é só do Admin (RN-09): `403`.
+    - Um id desligado, inexistente ou de outra Empresa: `404 USER_NOT_FOUND`.
+  - **O mesmo Perfil não muda nada:** não encerra Sessões, e a resposta é `200` com o Usuário como está.
+  - **Testes:** o `TeamChangesIT` é novo e tem 6 testes:
+    - o promovido perde a Sessão e volta com o Perfil novo, com o motivo `ROLE_CHANGED` gravado;
+    - o revogado recebe `401` na próxima requisição e não entra mais, o cadastro fica desligado na lista, e revogar de novo dá `404`;
+    - a RN-02 dá `409`;
+    - o Gestor não mexe em Gestores nem no Admin, e o Admin muda um Gestor;
+    - **duas quedas simuladas:** um gatilho no banco da Empresa recusa o `UPDATE`, posto pelo superusuário do container com o novo `tenantDatabaseAsSuperuser`, porque o login da Empresa não cria gatilhos.
+      - Na mudança de Perfil: a Sessão antiga já caiu, a marca não foi posta, e repetir termina.
+      - Na revogação: o Usuário já não entra, e repetir desliga o cadastro.
+  - **Fica para a T6.1:** o aceite "as Estadias do revogado continuam com o nome dele". Hoje a Estadia ainda não grava quem fez o check-in (`check_in_by`). O que esta tarefa garante é a base disso: o cadastro nunca é apagado.
+  - **Verificação:** 304 testes unitários e 127 de integração verdes. O log tem só ids. O teste ponta a ponta no `dev` fica para o fim da Fase 5, com as duas `V7` juntas.

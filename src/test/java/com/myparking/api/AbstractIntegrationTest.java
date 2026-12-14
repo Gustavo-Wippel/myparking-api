@@ -256,6 +256,15 @@ abstract class AbstractIntegrationTest {
     }
 
     /**
+     * O banco da Empresa como superusuário do container: só para os testes que simulam uma queda com um
+     * gatilho (o login da Empresa não cria funções nem gatilhos, pelo menor privilégio, ADR 0004).
+     */
+    Connection tenantDatabaseAsSuperuser(String slug) throws SQLException {
+        TenantConnectionView tenant = registry.findConnection(slug).orElseThrow();
+        return DriverManager.getConnection(tenant.jdbcUrl(), TENANTS.getUsername(), TENANTS.getPassword());
+    }
+
+    /**
      * Uma Sessão aberta pelo login: os dois cookies, já no formato do header {@code Cookie}, e o token CSRF
      * para o header {@code X-XSRF-TOKEN}.
      */

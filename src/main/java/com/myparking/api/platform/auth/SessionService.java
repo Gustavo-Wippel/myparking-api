@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -48,6 +49,19 @@ public class SessionService implements SessionChecker {
         sessions.findByUserIdAndRevokedAtIsNull(userId).stream()
                 .filter(session -> !session.getId().equals(except))
                 .forEach(session -> session.revoke(reason, clock.instant()));
+    }
+
+    /**
+     * Encerra as Sessões do Usuário numa Empresa (mudar Perfil e revogar, RN-08): o próximo pedido de cada uma
+     * já recebe {@code 401}. {@code WARN}, porque é uma ação contra a vontade de quem estava logado.
+     */
+    public void endAllIn(UUID userId, UUID tenantId, RevokeReason reason) {
+        List<Session> open = sessions.findByUserIdAndTenantIdAndRevokedAtIsNull(userId, tenantId);
+        open.forEach(session -> session.revoke(reason, clock.instant()));
+        if (!open.isEmpty()) {
+            log.warn("{} Sessão(ões) do Usuário {} na Empresa {} encerrada(s): {}", open.size(), userId, tenantId,
+                    reason);
+        }
     }
 
     /** Encerra uma Sessão (logout). Encerrar de novo não muda nada. */

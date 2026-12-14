@@ -68,6 +68,20 @@ public class TenantUserService {
         return users.save(new TenantUser(id, name, email, role, clock.instant()));
     }
 
+    /** Muda o Perfil no lugar (RN-10), o último passo da mudança (RN-19). */
+    @TenantTransactional
+    public TenantUser changeRole(UUID id, TenantRole role) {
+        TenantUser user = users.findById(id).orElseThrow(UserNotFoundException::new);
+        user.changeRole(role, clock.instant());
+        return user;
+    }
+
+    /** Marca o cadastro como desligado, o último passo da revogação (RN-19). Desligar de novo não muda nada. */
+    @TenantTransactional
+    public void deactivate(UUID id) {
+        users.findById(id).ifPresent(user -> user.deactivate(clock.instant()));
+    }
+
     /** Todos os cadastros desta Empresa, ativos e desligados, por nome (a lista do Gestor, T5.1). */
     @TenantTransactional(readOnly = true)
     public List<TenantUser> list() {
