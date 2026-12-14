@@ -91,9 +91,9 @@ public class TenantProvisioningService {
      * Devolve a Empresa como terminou: ACTIVE ou FAILED (decisão 3a: o cadastro existe nos dois
      * casos, e quem chama olha o status). Duplicado: 409 TENANT_ALREADY_EXISTS, sem criar nada.
      */
-    public Tenant create(CreateTenantRequest request) {
+    public Tenant create(CreateTenantRequest request, UUID createdBy) {
         // Etapa 1: tx1. Grava PROVISIONING e confirma.
-        Tenant registered = register(request);
+        Tenant registered = register(request, createdBy);
         TenantAudit.transition(registered, null, TenantStatus.PROVISIONING, null);
         return provisionAndRecord(registered);
     }
@@ -113,7 +113,7 @@ public class TenantProvisioningService {
      * (pode estar em andamento); ou dois reprocessamentos simultâneos (os dois leem a mesma version,
      * e o {@code where version = ?} do UPDATE do segundo não acha a linha: travamento otimista).
      */
-    public Tenant reprocess(UUID id) {
+    public Tenant reprocess(UUID id, UUID changedBy) {
         Duration staleAfter = provisioning.staleAfter();
         Restart restart;
         try {
@@ -124,7 +124,7 @@ public class TenantProvisioningService {
                     interruptedReason = requireInterrupted(tenant, staleAfter);
                     tenant.fail(interruptedReason);
                 }
-                tenant.restartProvisioning();
+                tenant.restartProvisioning(changedBy);
                 return new Restart(tenant, interruptedReason);
             });
         } catch (OptimisticLockingFailureException e) {
@@ -215,7 +215,7 @@ public class TenantProvisioningService {
     }
 
     /** tx1, com o 409 em duas camadas: a checagem prévia e a constraint (a corrida). */
-    private Tenant register(CreateTenantRequest request) {
+    private Tenant register(CreateTenantRequest request, UUID createdBy) {
         // Camada 1: o caso comum, com mensagem clara e sem nem abrir a transação de escrita.
         if (repository.existsBySlug(request.slug())) {
             throw alreadyExists(DUPLICATE_CONSTRAINTS.get("uk_tenant_slug"), null);
@@ -226,7 +226,7 @@ public class TenantProvisioningService {
 
         TenantDatabaseNames names = TenantDatabaseNames.fromSlug(request.slug());
         Tenant tenant = new Tenant(request.slug(), request.name(), request.cnpj(),
-                provisioning.host(), provisioning.port(), names.databaseName(), names.username());
+                provisioning.host(), provisioning.port(), names.databaseName(), names.username(), createdBy);
         try {
             // saveAndFlush: o INSERT sai AGORA, dentro deste try. Com save, ele sairia só no
             // commit, já fora daqui, e a violação escaparia da tradução abaixo.

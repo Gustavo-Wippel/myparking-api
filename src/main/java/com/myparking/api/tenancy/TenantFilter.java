@@ -23,7 +23,7 @@ import java.util.Optional;
  * Define a Empresa de cada requisição (T3.1 e T3.2; RF-02, RN-01, RN-02, RN-03, RN-09).
  *
  * <pre>
- * RequestIdFilter (requestId) → PlatformKeyFilter (/platform) → TenantFilter → ... → controller
+ * RequestIdFilter (requestId) → TenantFilter → cadeia do Spring Security → ... → controller
  * </pre>
  *
  * <ul>
@@ -47,7 +47,7 @@ import java.util.Optional;
  * limpar inteiro no fim (decisão 3b da T3.1): assim a linha de resumo também mostra a Empresa.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 20) // depois do RequestIdFilter e do PlatformKeyFilter
+@Order(Ordered.HIGHEST_PRECEDENCE + 20) // depois do RequestIdFilter (e, até a T4.2 do plano 003, antes do Spring Security)
 public class TenantFilter extends OncePerRequestFilter {
 
     public static final String MDC_KEY = "tenant";

@@ -98,6 +98,9 @@ public class Tenant {
     @OrderBy("changedAt, id") // id (UUID v7, cresce com o tempo) desempata duas mudanças no mesmo instante
     private List<TenantStatusHistory> statusHistory = new ArrayList<>();
 
+    /** Quem muda o status quando é a própria API (fim do provisionamento, interrupção): ninguém. */
+    public static final UUID SYSTEM = null;
+
     /** Exigido pelo JPA (o Hibernate instancia via reflexão ao ler do banco). Não use. */
     protected Tenant() {
     }
@@ -105,9 +108,11 @@ public class Tenant {
     /**
      * Cadastra uma Empresa nova, que nasce em {@link TenantStatus#PROVISIONING} com a primeira
      * linha de histórico. As validações de slug, CNPJ e nomes do banco ficam na T2.2.
+     *
+     * @param createdBy o Admin que cadastrou; {@link #SYSTEM} nas Empresas de demonstração do dev
      */
     public Tenant(String slug, String name, String cnpj,
-                  String dbHost, int dbPort, String dbName, String dbUsername) {
+                  String dbHost, int dbPort, String dbName, String dbUsername, UUID createdBy) {
         this.slug = slug;
         this.name = name;
         this.cnpj = cnpj;
@@ -115,7 +120,7 @@ public class Tenant {
         this.dbPort = dbPort;
         this.dbName = dbName;
         this.dbUsername = dbUsername;
-        changeStatus(TenantStatus.PROVISIONING, null);
+        changeStatus(TenantStatus.PROVISIONING, null, createdBy);
     }
 
     /**
@@ -125,7 +130,7 @@ public class Tenant {
     public void activate(byte[] encryptedDbPassword) {
         requireStatus(TenantStatus.ACTIVE, TenantStatus.PROVISIONING);
         this.dbPasswordEncrypted = encryptedDbPassword;
-        changeStatus(TenantStatus.ACTIVE, null);
+        changeStatus(TenantStatus.ACTIVE, null, SYSTEM);
     }
 
     /**
@@ -134,16 +139,16 @@ public class Tenant {
      */
     public void fail(String reason) {
         requireStatus(TenantStatus.FAILED, TenantStatus.PROVISIONING);
-        changeStatus(TenantStatus.FAILED, reason);
+        changeStatus(TenantStatus.FAILED, reason, SYSTEM);
     }
 
     /**
      * Reprocessar (T2.6): {@code FAILED → PROVISIONING}, o caminho de volta do diagrama. O
      * provisionamento roda de novo do início e reaproveita o que já existe (passos idempotentes).
      */
-    public void restartProvisioning() {
+    public void restartProvisioning(UUID changedBy) {
         requireStatus(TenantStatus.PROVISIONING, TenantStatus.FAILED);
-        changeStatus(TenantStatus.PROVISIONING, null);
+        changeStatus(TenantStatus.PROVISIONING, null, changedBy);
     }
 
     /**
@@ -152,12 +157,12 @@ public class Tenant {
      * provisionamento falhou (ADR 0006). O motivo é obrigatório (RN-13): o DTO já recusa com 400,
      * e esta é a última barreira, caso outro caminho chame este método.
      */
-    public void suspend(String reason) {
+    public void suspend(String reason, UUID changedBy) {
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("Toda suspensão exige um motivo (RN-13)");
         }
         requireStatus(TenantStatus.SUSPENDED, TenantStatus.ACTIVE, TenantStatus.FAILED);
-        changeStatus(TenantStatus.SUSPENDED, reason);
+        changeStatus(TenantStatus.SUSPENDED, reason, changedBy);
     }
 
     /**
@@ -165,13 +170,13 @@ public class Tenant {
      * que JÁ FUNCIONOU pode voltar (decisão a da T4.1, complemento do ADR 0006): uma que foi
      * suspensa depois de falhar nunca teve banco pronto, e suspendê-la foi desistir dela.
      */
-    public void reactivate(String reason) {
+    public void reactivate(String reason, UUID changedBy) {
         requireStatus(TenantStatus.ACTIVE, TenantStatus.SUSPENDED);
         if (dbPasswordEncrypted == null) {
             throw new TenantStatusConflictException("Esta Empresa nunca foi provisionada (foi suspensa "
                     + "depois de falhar) e não pode ser reativada.");
         }
-        changeStatus(TenantStatus.ACTIVE, reason);
+        changeStatus(TenantStatus.ACTIVE, reason, changedBy);
     }
 
     /**
@@ -186,9 +191,13 @@ public class Tenant {
         }
     }
 
-    /** Único ponto que altera o status: garante que toda mudança gere histórico. */
-    private void changeStatus(TenantStatus newStatus, String reason) {
-        statusHistory.add(new TenantStatusHistory(this, this.status, newStatus, reason));
+    /**
+     * Único ponto que altera o status: garante que toda mudança gere histórico, com quem a pediu
+     * (RF-13 da análise 003): o Admin nas transições que ele pede, e {@link #SYSTEM} (nulo) nas que a
+     * própria API faz, como o fim do provisionamento.
+     */
+    private void changeStatus(TenantStatus newStatus, String reason, UUID changedBy) {
+        statusHistory.add(new TenantStatusHistory(this, this.status, newStatus, reason, changedBy));
         this.status = newStatus;
     }
 

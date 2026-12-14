@@ -28,6 +28,7 @@ import java.sql.SQLException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -64,7 +65,6 @@ abstract class AbstractIntegrationTest {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String AUTH_APP_PASSWORD = randomSecret();
     private static final String PROVISIONER_PASSWORD = randomSecret();
-    static final String PLATFORM_KEY = randomSecret();
     private static final String CREDENTIALS_KEY = Base64.getEncoder().encodeToString(randomBytes(32));
     static final String JWT_SECRET = Base64.getEncoder().encodeToString(randomBytes(32));
     /** O primeiro Admin (RN-18), criado pelo AdminBootstrap na subida do contexto de teste. */
@@ -105,7 +105,6 @@ abstract class AbstractIntegrationTest {
         registry.add("myparking.provisioning.port", () -> TENANTS.getMappedPort(5432));
         registry.add("myparking.provisioning.password", () -> PROVISIONER_PASSWORD);
         registry.add("myparking.crypto.tenant-credentials-key", () -> CREDENTIALS_KEY);
-        registry.add("myparking.platform.key", () -> PLATFORM_KEY);
         registry.add("myparking.jwt.secret", () -> JWT_SECRET);
         registry.add("myparking.admin.email", () -> ADMIN_EMAIL);
         registry.add("myparking.admin.password", () -> ADMIN_PASSWORD);
@@ -150,20 +149,57 @@ abstract class AbstractIntegrationTest {
     }
 
     /**
-     * Faz login e devolve o cookie da Sessão pronto para o header {@code Cookie}
-     * ({@code __Host-session=<jwt>}). Falha o teste se o login não der 200.
+     * Uma Sessão aberta pelo login: os dois cookies, já no formato do header {@code Cookie}, e o token CSRF
+     * para o header {@code X-XSRF-TOKEN}.
      */
-    String loginCookie(String email, String password) {
+    record Login(String sessionCookie, String csrfToken) {
+
+        /** O header {@code Cookie} com a Sessão e o {@code XSRF-TOKEN}, e o header CSRF. */
+        Consumer<HttpHeaders> headers() {
+            return headers -> {
+                headers.add(HttpHeaders.COOKIE, sessionCookie + "; XSRF-TOKEN=" + csrfToken);
+                headers.set("X-XSRF-TOKEN", csrfToken);
+            };
+        }
+    }
+
+    /** Faz login e devolve a Sessão (cookie + token CSRF). Falha o teste se o login não der 200. */
+    Login login(String email, String password) {
         Reply reply = call(HttpMethod.POST, "/auth/login", null,
                 "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password));
         assertThat(reply.status()).as("login de %s", email).isEqualTo(200);
-        String setCookie = reply.headers().getFirst(HttpHeaders.SET_COOKIE);
-        return setCookie.substring(0, setCookie.indexOf(';'));
+        List<String> setCookies = reply.headers().get(HttpHeaders.SET_COOKIE);
+        return new Login(cookieValue(setCookies, "__Host-session"),
+                cookieValue(setCookies, "XSRF-TOKEN").substring("XSRF-TOKEN=".length()));
     }
 
-    /** O header {@code Cookie} com a Sessão, para o {@link #call(HttpMethod, String, String, String, Consumer)}. */
+    /** Só o cookie da Sessão ({@code __Host-session=<jwt>}), para os testes do próprio token. */
+    String loginCookie(String email, String password) {
+        return login(email, password).sessionCookie();
+    }
+
+    /** O header {@code Cookie} com a Sessão, sem o CSRF, para o {@link #call(HttpMethod, String, String, String, Consumer)}. */
     static Consumer<HttpHeaders> withCookie(String cookie) {
         return headers -> headers.add(HttpHeaders.COOKIE, cookie);
+    }
+
+    private static String cookieValue(List<String> setCookies, String name) {
+        return setCookies.stream().filter(cookie -> cookie.startsWith(name + "="))
+                .map(cookie -> cookie.substring(0, cookie.indexOf(';')))
+                .findFirst().orElseThrow(() -> new AssertionError("a resposta não trouxe o cookie " + name));
+    }
+
+    /**
+     * A Sessão de Admin usada pelas chamadas a {@code /platform} (uma por execução: o Argon2 custa a cada
+     * login). Se um teste a encerrar, a próxima chamada a {@code /platform} entra de novo.
+     */
+    private static Login adminSession;
+
+    private synchronized Login adminSession(boolean renew) {
+        if (adminSession == null || renew) {
+            adminSession = login(ADMIN_EMAIL, ADMIN_PASSWORD);
+        }
+        return adminSession;
     }
 
     /** Uma conexão JDBC direta ao autenticador, com o login da API (parking_auth_app). */
@@ -179,10 +215,20 @@ abstract class AbstractIntegrationTest {
         assertThat(created.body()).contains("\"status\":\"ACTIVE\"");
     }
 
-    /** Uma requisição HTTP de verdade à API; a chave da plataforma vai sozinha nas rotas /platform. */
+    /**
+     * Uma requisição HTTP de verdade à API. Nas rotas {@code /platform}, vai sozinha a Sessão de Admin, com o
+     * token CSRF; se ela tiver sido encerrada por outro teste (401), entra de novo e repete uma vez.
+     */
     Reply call(HttpMethod method, String path, String tenant, String json) {
-        return call(method, path, tenant, json, headers -> {
-        });
+        if (!path.startsWith("/platform")) {
+            return call(method, path, tenant, json, headers -> {
+            });
+        }
+        Reply reply = call(method, path, tenant, json, adminSession(false).headers());
+        if (reply.status() == 401) {
+            reply = call(method, path, tenant, json, adminSession(true).headers());
+        }
+        return reply;
     }
 
     /** O mesmo, com headers a mais (Cookie, X-XSRF-TOKEN...). */
@@ -191,9 +237,6 @@ abstract class AbstractIntegrationTest {
             client = RestClient.builder().baseUrl("http://localhost:" + port).build();
         }
         RestClient.RequestBodySpec request = client.method(method).uri(path).headers(headers -> {
-            if (path.startsWith("/platform")) {
-                headers.set("X-Platform-Key", PLATFORM_KEY);
-            }
             if (tenant != null) {
                 headers.set("X-Tenant-ID", tenant);
             }

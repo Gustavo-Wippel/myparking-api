@@ -21,13 +21,14 @@ class LoginIT extends AbstractIntegrationTest {
 
     @Test
     void theAdminLogsInAndGetsTheTokenOnlyInAnHttpOnlyCookie() throws SQLException {
-        Reply reply = login(ADMIN_EMAIL, ADMIN_PASSWORD);
+        Reply reply = attempt(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         assertThat(reply.status()).isEqualTo(200);
         assertThat(reply.body()).contains("\"role\":\"PLATFORM_ADMIN\"").contains("\"email\":\"" + ADMIN_EMAIL + "\"")
                 .doesNotContain("\"tenant\"").doesNotContain("eyJ");
 
-        String setCookie = reply.headers().getFirst(HttpHeaders.SET_COOKIE);
+        String setCookie = reply.headers().get(HttpHeaders.SET_COOKIE).stream()
+                .filter(cookie -> cookie.startsWith(SessionCookie.NAME)).findFirst().orElseThrow();
         assertThat(setCookie).startsWith(SessionCookie.NAME + "=eyJ")
                 .contains("Path=/").contains("Max-Age=14400").contains("Secure").contains("HttpOnly")
                 .contains("SameSite=Strict").doesNotContain("Domain");
@@ -51,20 +52,21 @@ class LoginIT extends AbstractIntegrationTest {
 
     @Test
     void theEmailIsAcceptedInAnyCase() {
-        assertThat(login("  " + ADMIN_EMAIL.toUpperCase() + " ", ADMIN_PASSWORD).status()).isEqualTo(200);
+        assertThat(attempt("  " + ADMIN_EMAIL.toUpperCase() + " ", ADMIN_PASSWORD).status()).isEqualTo(200);
     }
 
     @Test
     void aWrongPasswordAndAnUnknownEmailGetTheSameAnswer() {
-        Reply wrongPassword = login(ADMIN_EMAIL, ADMIN_PASSWORD + "x");
-        Reply unknownEmail = login("ninguem@myparking.test", ADMIN_PASSWORD);
+        Reply wrongPassword = attempt(ADMIN_EMAIL, ADMIN_PASSWORD + "x");
+        Reply unknownEmail = attempt("ninguem@myparking.test", ADMIN_PASSWORD);
 
         assertThat(wrongPassword.status()).isEqualTo(401);
         assertThat(wrongPassword.body()).contains("\"code\":\"INVALID_CREDENTIALS\"")
                 .contains("E-mail ou senha incorretos.");
         assertThat(unknownEmail.status()).isEqualTo(401);
         assertThat(withoutRequestId(unknownEmail.body())).isEqualTo(withoutRequestId(wrongPassword.body()));
-        assertThat(wrongPassword.headers().get(HttpHeaders.SET_COOKIE)).isNull();
+        assertThat(wrongPassword.headers().getOrEmpty(HttpHeaders.SET_COOKIE))
+                .noneMatch(cookie -> cookie.startsWith(SessionCookie.NAME));
     }
 
     @Test
@@ -75,8 +77,8 @@ class LoginIT extends AbstractIntegrationTest {
                     + "values (gen_random_uuid(), '" + email + "', 0, now(), now())");
         }
 
-        Reply reply = login(email, "");
-        Reply withSomePassword = login(email, "Qualquer Senha 123!");
+        Reply reply = attempt(email, "");
+        Reply withSomePassword = attempt(email, "Qualquer Senha 123!");
 
         assertThat(reply.status()).isEqualTo(400); // senha em branco: validação, não login
         assertThat(withSomePassword.status()).isEqualTo(401);
@@ -92,13 +94,14 @@ class LoginIT extends AbstractIntegrationTest {
                 .contains("\"field\":\"password\"");
     }
 
-    private Reply login(String email, String password) {
+    private Reply attempt(String email, String password) {
         return call(HttpMethod.POST, "/auth/login", null,
                 "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password));
     }
 
     private static String tokenOf(Reply reply) {
-        String setCookie = reply.headers().getFirst(HttpHeaders.SET_COOKIE);
+        String setCookie = reply.headers().get(HttpHeaders.SET_COOKIE).stream()
+                .filter(cookie -> cookie.startsWith(SessionCookie.NAME)).findFirst().orElseThrow();
         return setCookie.substring(setCookie.indexOf('=') + 1, setCookie.indexOf(';'));
     }
 

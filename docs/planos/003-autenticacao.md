@@ -89,7 +89,7 @@ Ao fim desta fase: o **Admin** entra com e-mail e senha e administra as **Empres
   - **Aceite:** `GET /auth/me` com o cookie devolve o **Admin**; depois do logout, o mesmo cookie dá `401`; uma **Sessão** encerrada direto no banco derruba o token **na próxima requisição**; um token com `alg: none`, com outra assinatura ou vencido dá `401`. (RF-02, RF-03, RN-07, RN-08, ADR 0011, ADR 0012)
   - **Verificar:** o teste de integração; `curl -b cookies.txt localhost:8080/auth/me`
 
-- [ ] **T2.3: CSRF e a plataforma pela Sessão**
+- [x] **T2.3: CSRF e a plataforma pela Sessão**
   - **O que:**
     - `csrf.spa()` do Spring Security: o cookie `XSRF-TOKEN` e o header `X-XSRF-TOKEN` nas requisições que alteram dados.
     - `/platform/**` passa a exigir uma **Sessão** de **Admin** (`403 ACCESS_DENIED` para quem não é **Admin**).
@@ -346,7 +346,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - O helper de teste `call` passou a devolver os headers e a aceitar headers a mais (cookie e CSRF nas próximas tarefas).
   - Verificação: 268 testes unitários e 57 de integração verdes. O `LoginIT` cobre o cookie, a Sessão no banco, as claims sem dado sensível e as respostas iguais para senha errada, e-mail inexistente e Convite pendente.
 
-- **2026-12-14, T2.2:**
+- **2026-12-14, T2.2** (commit c498c58):
   - O Resource Server do Spring confere cada requisição nesta ordem: assinatura (só HS256), `exp`/`nbf`, `iss`, `aud` e, por último, a Sessão do `sid` (`ActiveSessionValidator`, sem ir ao banco se algo antes falhar).
     - A interface `SessionChecker` fica em `shared.security`, e o `SessionService` (em `platform.auth`) a implementa. Assim o `shared` não conhece o `platform` (inversão de dependência).
   - O `CookieBearerTokenResolver` lê só o cookie e ignora o header `Authorization`. Nas rotas de entrada (login e redefinição de senha), ignora também o cookie: quem volta com uma Sessão vencida precisa conseguir entrar.
@@ -363,3 +363,30 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - o token no header `Authorization`, que é ignorado;
     - o login com um cookie velho;
     - um cookie quebrado numa rota aberta.
+
+- **2026-12-14, T2.3:**
+  - `/platform/**` exige `ROLE_PLATFORM_ADMIN`. Saíram o `PlatformKeyFilter`, a `myparking.platform.key`, o `PLATFORM_KEY` do `.env` e o `PLATFORM_KEY_INVALID`.
+  - **Achado de segurança:** o Resource Server do Spring acrescenta sozinho uma exceção ao CSRF para toda requisição com bearer token (`BearerTokenRequestMatcher`), porque supõe o token no header `Authorization`. Com o token no cookie, toda requisição autenticada escaparia do CSRF.
+    - O primeiro teste pegou: um POST sem o header deu 201.
+    - A regra é trocada no `CsrfFilter` já montado, pelo `withObjectPostProcessor`. Não há opção no DSL para desligar a exceção. O `PlatformSessionIT` cobre o caso.
+  - **Decisão nova:** o CSRF é exigido em requisições que alteram dados **e** levam o cookie da Sessão. Sem o cookie, não há credencial para forjar, e a requisição é anônima, recebendo 401 onde a Sessão é exigida. As rotas de entrada ficam fora: ainda não há Sessão, e o corpo JSON exige um preflight de CORS que a API não autoriza. Isso também mantém as rotas de Empresa funcionando até a T4.2.
+  - O login e o `/auth/me` leem o token CSRF, que é diferido, para publicar o cookie `XSRF-TOKEN` (`Secure`, `SameSite=Strict`, sem `HttpOnly`). O logout o apaga.
+  - **Achado:** o `Set-Cookie` posto pelo `ResponseEntity` substitui os que o Spring Security já gravou (o do CSRF). O cookie da Sessão passou a ser adicionado com `HttpServletResponse.addHeader`.
+  - **Quem fez (RF-13):** o histórico de status grava `changed_by` e o devolve no detalhe da Empresa como `changedBy`.
+    - Cadastrar, reprocessar, suspender e reativar gravam o Admin, vindo do `sub` do JWT.
+    - O fim do provisionamento (ACTIVE e FAILED) grava nulo (`Tenant.SYSTEM`).
+    - As Empresas de demonstração do `dev` também gravam nulo.
+  - `docs/scripts/login.sh`: as funções `login`, `login_admin`, `api` e `logout` com o `curl`. A senha vai pelo stdin, e o `X-XSRF-TOKEN` é lido do arquivo de cookies. Testado no `dev`:
+    - login: 200;
+    - POST sem CSRF: 403;
+    - POST com CSRF: 404, porque o id não existe;
+    - logout: 204;
+    - depois do logout: 401.
+  - **Testes:** o `AbstractIntegrationTest` usa uma Sessão de Admin, com CSRF, nas chamadas a `/platform`, e entra de novo se ela tiver sido encerrada.
+  - **Verificação:** 273 testes unitários e 75 de integração verdes. O `PlatformSessionIT` é novo e cobre:
+    - sem Sessão: 401;
+    - sem o header CSRF, ou com o valor errado: 403;
+    - leitura sem o CSRF;
+    - logout sem o CSRF: 403;
+    - um token assinado com outro Perfil: 403;
+    - `changedBy` no histórico.

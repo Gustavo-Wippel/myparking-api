@@ -1,6 +1,7 @@
 package com.myparking.api.platform.auth;
 
 import com.myparking.api.shared.security.JwtIssuer;
+import com.myparking.api.shared.security.LoginRoles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -32,7 +33,7 @@ import java.util.List;
 @Service
 public class LoginService {
 
-    public static final String PLATFORM_ADMIN = "PLATFORM_ADMIN";
+    public static final String PLATFORM_ADMIN = LoginRoles.PLATFORM_ADMIN;
 
     private static final Logger log = LoggerFactory.getLogger(LoginService.class);
 

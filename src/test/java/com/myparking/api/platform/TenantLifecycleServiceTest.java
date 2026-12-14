@@ -26,13 +26,15 @@ import static org.mockito.Mockito.when;
  */
 class TenantLifecycleServiceTest {
 
+    private static final UUID ADMIN = UUID.randomUUID();
+
     private final TenantRepository repository = mock(TenantRepository.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final TenantLifecycleService service = new TenantLifecycleService(repository, transactionManager);
 
     private final UUID id = UUID.randomUUID();
     private final Tenant tenant = new Tenant("centro", "Estacionamento Centro", "11222333000181",
-            "localhost", 5433, "parking_centro", "parking_centro_user");
+            "localhost", 5433, "parking_centro", "parking_centro_user", ADMIN);
 
     @BeforeEach
     void setUp() {
@@ -43,7 +45,7 @@ class TenantLifecycleServiceTest {
 
     @Test
     void suspendsInsideATransaction() {
-        Tenant result = service.suspend(id, "Fatura em atraso");
+        Tenant result = service.suspend(id, "Fatura em atraso", ADMIN);
 
         assertThat(result.getStatus()).isEqualTo(TenantStatus.SUSPENDED);
         verify(transactionManager).commit(any(TransactionStatus.class));
@@ -55,7 +57,7 @@ class TenantLifecycleServiceTest {
         doThrow(new ObjectOptimisticLockingFailureException(Tenant.class, id))
                 .when(transactionManager).commit(any(TransactionStatus.class));
 
-        assertThatThrownBy(() -> service.suspend(id, "Fatura em atraso"))
+        assertThatThrownBy(() -> service.suspend(id, "Fatura em atraso", ADMIN))
                 .isInstanceOfSatisfying(TenantStatusConflictException.class, ex -> {
                     assertThat(ex.getCode()).isEqualTo("TENANT_STATUS_CONFLICT");
                     assertThat(ex.getMessage()).contains("alterada por outra operação");
@@ -64,7 +66,7 @@ class TenantLifecycleServiceTest {
 
     @Test
     void aTransitionOutsideTheDiagramRollsBack() {
-        assertThatThrownBy(() -> service.reactivate(id, null)).isInstanceOf(TenantStatusConflictException.class);
+        assertThatThrownBy(() -> service.reactivate(id, null, ADMIN)).isInstanceOf(TenantStatusConflictException.class);
 
         verify(transactionManager).rollback(any(TransactionStatus.class));
         verify(transactionManager, never()).commit(any(TransactionStatus.class));
@@ -75,6 +77,6 @@ class TenantLifecycleServiceTest {
         UUID unknown = UUID.randomUUID();
         when(repository.findById(unknown)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.suspend(unknown, "x")).isInstanceOf(TenantNotFoundException.class);
+        assertThatThrownBy(() -> service.suspend(unknown, "x", ADMIN)).isInstanceOf(TenantNotFoundException.class);
     }
 }

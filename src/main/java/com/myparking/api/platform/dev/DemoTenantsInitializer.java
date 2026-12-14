@@ -73,7 +73,7 @@ public class DemoTenantsInitializer implements ApplicationRunner {
             return;
         }
         try {
-            Tenant created = provisioningService.create(demo);
+            Tenant created = provisioningService.create(demo, Tenant.SYSTEM);
             log.info("Empresa de demonstração {} criada: {}", created.getSlug(), created.getStatus());
         } catch (ApiException e) {
             // 409 TENANT_ALREADY_EXISTS: outra instância criou no mesmo instante. Nada a fazer.

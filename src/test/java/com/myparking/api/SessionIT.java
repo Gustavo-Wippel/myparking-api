@@ -48,13 +48,14 @@ class SessionIT extends AbstractIntegrationTest {
 
     @Test
     void afterLogoutTheSameCookieNoLongerWorks() throws SQLException {
-        String cookie = loginCookie(ADMIN_EMAIL, ADMIN_PASSWORD);
+        Login session = login(ADMIN_EMAIL, ADMIN_PASSWORD);
+        String cookie = session.sessionCookie();
 
-        Reply logout = call(HttpMethod.POST, "/auth/logout", null, null, withCookie(cookie));
+        Reply logout = call(HttpMethod.POST, "/auth/logout", null, null, session.headers());
 
         assertThat(logout.status()).isEqualTo(204);
-        assertThat(logout.headers().getFirst(HttpHeaders.SET_COOKIE))
-                .startsWith("__Host-session=;").contains("Max-Age=0");
+        assertThat(logout.headers().get(HttpHeaders.SET_COOKIE))
+                .anySatisfy(header -> assertThat(header).startsWith("__Host-session=;").contains("Max-Age=0"));
         assertThat(me(withCookie(cookie)).status()).as("a cópia do token também morre").isEqualTo(401);
         assertThat(revokeReason(sessionIdOf(cookie))).isEqualTo("LOGOUT");
     }
@@ -147,8 +148,9 @@ class SessionIT extends AbstractIntegrationTest {
 
     @Test
     void anOldCookieDoesNotGetInTheWayOfANewLogin() {
-        String cookie = loginCookie(ADMIN_EMAIL, ADMIN_PASSWORD);
-        call(HttpMethod.POST, "/auth/logout", null, null, withCookie(cookie));
+        Login session = login(ADMIN_EMAIL, ADMIN_PASSWORD);
+        String cookie = session.sessionCookie();
+        assertThat(call(HttpMethod.POST, "/auth/logout", null, null, session.headers()).status()).isEqualTo(204);
 
         Reply login = call(HttpMethod.POST, "/auth/login", null,
                 "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(ADMIN_EMAIL, ADMIN_PASSWORD), withCookie(cookie));

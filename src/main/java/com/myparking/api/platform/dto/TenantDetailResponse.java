@@ -23,12 +23,16 @@ public record TenantDetailResponse(
         Instant updatedAt,
         List<StatusChange> statusHistory) {
 
-    /** Uma mudança de status; {@code from} é nulo na primeira (o cadastro). */
-    public record StatusChange(TenantStatus from, TenantStatus to, String reason, Instant changedAt) {
+    /**
+     * Uma mudança de status; {@code from} é nulo na primeira (o cadastro), e {@code changedBy} (o id do
+     * Admin) é nulo quando a própria API mudou o status (o fim do provisionamento).
+     */
+    public record StatusChange(TenantStatus from, TenantStatus to, String reason, Instant changedAt,
+                               UUID changedBy) {
 
         static StatusChange from(TenantStatusHistory history) {
             return new StatusChange(history.getPreviousStatus(), history.getNewStatus(),
-                    history.getReason(), history.getChangedAt());
+                    history.getReason(), history.getChangedAt(), history.getChangedBy());
         }
     }
 

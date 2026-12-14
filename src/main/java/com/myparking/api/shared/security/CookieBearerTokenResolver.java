@@ -36,6 +36,20 @@ class CookieBearerTokenResolver implements BearerTokenResolver {
         return null;
     }
 
+    /** O cookie da Sessão veio na requisição, válido ou não (a regra do CSRF da {@code SecurityConfig}). */
+    boolean hasSessionCookie(HttpServletRequest request) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
+            return false;
+        }
+        for (Cookie cookie : cookies) {
+            if (SessionCookie.NAME.equals(cookie.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Servlet path + path info: já decodificado e normalizado pelo Tomcat (a lição da T2.5a). */
     private static String pathWithinApplication(HttpServletRequest request) {
         String pathInfo = request.getPathInfo();
