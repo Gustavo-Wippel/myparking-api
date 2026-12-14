@@ -1,5 +1,6 @@
 package com.myparking.api.shared.security;
 
+import com.myparking.api.tenancy.TenantFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
@@ -14,6 +15,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -29,8 +31,8 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * <p><b>Como ela se encaixa.</b> O Spring Boot registra no Tomcat um único filtro, o
  * {@code DelegatingFilterProxy} (na ordem -100), que repassa cada requisição para a
  * {@link SecurityFilterChain} abaixo: uma lista de filtros do próprio Spring Security (CSRF, leitura do
- * token, autorização...). Os nossos filtros soltos ({@code RequestIdFilter} e {@code TenantFilter})
- * têm ordem {@code HIGHEST_PRECEDENCE + n}, então rodam ANTES dela.
+ * token, autorização...). O nosso {@code RequestIdFilter}, com ordem {@code HIGHEST_PRECEDENCE}, roda
+ * ANTES dela; o {@code TenantFilter} roda DENTRO dela, por último (T4.2, P7).
  *
  * <p><b>O token</b> (T2.2): o {@code BearerTokenAuthenticationFilter} pede o token ao
  * {@link CookieBearerTokenResolver}. Sem cookie, a requisição segue anônima. Com cookie, o
@@ -49,24 +51,32 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * </ol>
  * Veja {@link #csrfRequired()} para quando ele é exigido.
  *
- * <p><b>Transição.</b> As rotas de Empresa seguem liberadas (com o header {@code X-Tenant-ID}) até a T4.2.
+ * <p><b>Fechado por padrão</b> (T4.2). Só as rotas de entrada (login e redefinição de senha) e a página de
+ * erro são abertas; {@code /platform/**} exige o Admin na Sessão "Plataforma"; todo o resto exige uma
+ * Sessão. Uma rota nova nasce protegida: esquecer de protegê-la não a deixa aberta.
+ *
+ * <p><b>A Empresa</b> (T4.2). O {@code TenantFilter} entra depois da autorização
+ * ({@code AuthorizationFilter}), o último filtro da cadeia: a essa altura o JWT já foi conferido, e a
+ * Empresa sai da claim {@code tenant} ({@code JwtTenantResolver}). Sem Sessão, a autorização já
+ * respondeu {@code 401}; numa Sessão "Plataforma", o filtro responde {@code 400 TENANT_REQUIRED}.
  */
 @Configuration
 @EnableWebSecurity
 class SecurityConfig {
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http,
+    SecurityFilterChain apiSecurity(HttpSecurity http, TenantFilter tenantFilter,
                                     @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver)
             throws Exception {
         SecurityProblemHandlers problems = new SecurityProblemHandlers(resolver);
         http
                 .authorizeHttpRequests(requests -> requests
-                        .requestMatchers(HttpMethod.GET, "/auth/me").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/auth/logout").authenticated()
-                        .requestMatchers(HttpMethod.PUT, "/auth/password").authenticated()
+                        .requestMatchers(entryRoutes()).permitAll()
+                        // O Spring Boot desvia os erros para /error (um "dispatch" de erro), que passa pela
+                        // cadeia de novo: fechada, a resposta de erro viraria um 401.
+                        .requestMatchers("/error").permitAll()
                         .requestMatchers("/platform/**").hasRole(LoginRoles.PLATFORM_ADMIN)
-                        .anyRequest().permitAll())
+                        .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .bearerTokenResolver(new CookieBearerTokenResolver())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(roleConverter()))
@@ -76,6 +86,7 @@ class SecurityConfig {
                         .authenticationEntryPoint(problems)
                         .accessDeniedHandler(problems))
                 .addFilterAfter(new AuthenticatedUserMdcFilter(), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(tenantFilter, AuthorizationFilter.class)
                 .csrf(csrf -> csrf
                         .spa()
                         .csrfTokenRepository(csrfCookie())
@@ -124,11 +135,15 @@ class SecurityConfig {
      * (achado da T2.3, coberto pelo {@code PlatformSessionIT}).
      */
     private static RequestMatcher csrfRequired() {
-        RequestMatcher entryRoutes = new OrRequestMatcher(CookieBearerTokenResolver.ENTRY_PATHS.stream()
+        return new AndRequestMatcher(CsrfFilter.DEFAULT_CSRF_MATCHER, SecurityConfig::carriesSessionCookie,
+                new NegatedRequestMatcher(entryRoutes()));
+    }
+
+    /** As rotas de entrada (login e redefinição de senha), só por POST. */
+    private static RequestMatcher entryRoutes() {
+        return new OrRequestMatcher(CookieBearerTokenResolver.ENTRY_PATHS.stream()
                 .map(path -> (RequestMatcher) PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, path))
                 .toList());
-        return new AndRequestMatcher(CsrfFilter.DEFAULT_CSRF_MATCHER, SecurityConfig::carriesSessionCookie,
-                new NegatedRequestMatcher(entryRoutes));
     }
 
     /** Só há o que forjar quando o navegador anexa a credencial: o cookie da Sessão. */

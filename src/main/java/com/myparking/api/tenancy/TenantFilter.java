@@ -8,8 +8,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -23,8 +21,20 @@ import java.util.Optional;
  * Define a Empresa de cada requisição (T3.1 e T3.2; RF-02, RN-01, RN-02, RN-03, RN-09).
  *
  * <pre>
- * RequestIdFilter (requestId) → TenantFilter → cadeia do Spring Security → ... → controller
+ * RequestIdFilter (requestId)
+ *   → cadeia do Spring Security: ... → token e Sessão (401) → ... → autorização (401/403) → TenantFilter
+ *   → controller
  * </pre>
+ *
+ * <p><b>Dentro da cadeia do Spring Security, por último</b> (plano 003, P7). A Empresa vem do JWT
+ * ({@link JwtTenantResolver}), que só existe depois da autenticação. E depois da autorização: sem Sessão,
+ * a resposta é {@code 401}, antes de qualquer conversa sobre Empresa. Errar essa ordem não dá erro
+ * nenhum; dá isolamento quebrado em silêncio (antes da autenticação, toda requisição ficaria sem Empresa;
+ * com uma fonte "de reserva", ela viria de onde não devia).
+ *
+ * <p>Não entra na lista de filtros do servlet: o Spring Boot registra sozinho todo {@code Filter} que é
+ * bean, e ele rodaria duas vezes. A {@link TenantFilterRegistration} desliga esse registro, e a
+ * {@code SecurityConfig} o põe na cadeia.
  *
  * <ul>
  *   <li>{@code /platform/**} não tem Empresa (RF-07), e {@code /auth/**} vem antes dela (login,
@@ -47,7 +57,6 @@ import java.util.Optional;
  * limpar inteiro no fim (decisão 3b da T3.1): assim a linha de resumo também mostra a Empresa.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 20) // depois do RequestIdFilter (e, até a T4.2 do plano 003, antes do Spring Security)
 public class TenantFilter extends OncePerRequestFilter {
 
     public static final String MDC_KEY = "tenant";

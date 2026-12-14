@@ -39,6 +39,8 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.function.Consumer;
@@ -355,29 +357,57 @@ abstract class AbstractIntegrationTest {
     }
 
     /**
-     * Uma requisição HTTP de verdade à API. Nas rotas {@code /platform}, vai sozinha a Sessão de Admin, com o
-     * token CSRF; se ela tiver sido encerrada por outro teste (401), entra de novo e repete uma vez.
+     * As Sessões de Admin dentro de cada Empresa, usadas pelas chamadas com {@code tenant} (T4.2): a Empresa
+     * vem do JWT, e o Admin tem nela os poderes do Gestor (RN-16). Uma por Empresa e por execução.
      */
-    Reply call(HttpMethod method, String path, String tenant, String json) {
-        if (!path.startsWith("/platform")) {
-            return call(method, path, tenant, json, headers -> {
-            });
+    private static final Map<String, Login> tenantSessions = new ConcurrentHashMap<>();
+
+    private synchronized Login tenantSession(String tenant, boolean renew) {
+        if (renew) {
+            tenantSessions.remove(tenant);
         }
-        Reply reply = call(method, path, tenant, json, adminSession(false).headers());
-        if (reply.status() == 401) {
-            reply = call(method, path, tenant, json, adminSession(true).headers());
-        }
-        return reply;
+        return tenantSessions.computeIfAbsent(tenant, slug -> login(ADMIN_EMAIL, ADMIN_PASSWORD, slug));
     }
 
-    /** O mesmo, com headers a mais (Cookie, X-XSRF-TOKEN...). */
+    /** Os headers da Sessão "Plataforma" do Admin (cookie e CSRF), para chamar uma rota fora de {@code /platform}. */
+    Consumer<HttpHeaders> platformSession() {
+        return adminSession(false).headers();
+    }
+
+    /**
+     * Uma requisição HTTP de verdade à API, com a Sessão que a rota pede:
+     * <ul>
+     *   <li>{@code /platform}: a Sessão "Plataforma" do Admin;</li>
+     *   <li>com {@code tenant}: uma Sessão do Admin naquela Empresa (a Empresa vem do JWT, T4.2);</li>
+     *   <li>sem {@code tenant}: nenhuma Sessão.</li>
+     * </ul>
+     * Sempre com o token CSRF. Se a Sessão tiver sido encerrada por outro teste (401), entra de novo e repete
+     * uma vez.
+     */
+    Reply call(HttpMethod method, String path, String tenant, String json) {
+        if (path.startsWith("/platform")) {
+            Reply reply = call(method, path, null, json, adminSession(false).headers());
+            return reply.status() == 401 ? call(method, path, null, json, adminSession(true).headers()) : reply;
+        }
+        if (tenant != null) {
+            Reply reply = call(method, path, null, json, tenantSession(tenant, false).headers());
+            return reply.status() == 401 ? call(method, path, null, json, tenantSession(tenant, true).headers()) : reply;
+        }
+        return call(method, path, null, json, headers -> {
+        });
+    }
+
+    /**
+     * O mesmo, com os headers dados (Cookie, X-XSRF-TOKEN...). Com {@code tenant}, a Sessão do Admin naquela
+     * Empresa vai antes deles.
+     */
     Reply call(HttpMethod method, String path, String tenant, String json, Consumer<HttpHeaders> extraHeaders) {
         if (client == null) {
             client = RestClient.builder().baseUrl("http://localhost:" + port).build();
         }
         RestClient.RequestBodySpec request = client.method(method).uri(path).headers(headers -> {
             if (tenant != null) {
-                headers.set("X-Tenant-ID", tenant);
+                tenantSession(tenant, false).headers().accept(headers);
             }
             extraHeaders.accept(headers);
         });

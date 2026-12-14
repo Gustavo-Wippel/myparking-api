@@ -30,9 +30,18 @@ class VehicleCatalogIT extends AbstractIntegrationTest {
 
     @Test
     void likeEveryRouteOutsidePlatformItRequiresATenant() {
-        Reply reply = call(HttpMethod.GET, "/vehicle-catalog", null, null);
+        // A Sessão "Plataforma" do Admin é válida, mas não tem Empresa (T4.2).
+        Reply reply = call(HttpMethod.GET, "/vehicle-catalog", null, null, platformSession());
 
         assertThat(reply.status()).isEqualTo(400);
         assertThat(reply.body()).contains("\"code\":\"TENANT_REQUIRED\"");
+    }
+
+    @Test
+    void withoutASessionItIs401() {
+        Reply reply = call(HttpMethod.GET, "/vehicle-catalog", null, null);
+
+        assertThat(reply.status()).isEqualTo(401);
+        assertThat(reply.body()).contains("\"code\":\"UNAUTHENTICATED\"");
     }
 }

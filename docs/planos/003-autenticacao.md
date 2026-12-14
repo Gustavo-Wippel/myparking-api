@@ -161,7 +161,7 @@ Ao fim desta fase: toda requisição de **Empresa** usa a **Empresa** do JWT; o 
   - **Aceite:** o **Gestor** entra direto na **Empresa** dele; o **Admin** vê a "Plataforma" e as **Empresas** `ACTIVE`; o tíquete vencido ou reusado é recusado; a suspensa dá `TENANT_SUSPENDED` só com a senha certa; o segundo login encerra a primeira **Sessão**. (RF-01, RN-03, RN-06)
   - **Verificar:** o teste de integração; `curl` nos dois passos
 
-- [ ] **T4.2: A Empresa vem do JWT**
+- [x] **T4.2: A Empresa vem do JWT**
   - **O que:**
     - `JwtTenantResolver` (a **Empresa** da *claim*) no lugar do `HeaderTenantResolver` e do `NoTenantResolver`, que saem.
     - O `TenantFilter` entra na cadeia do Spring Security, depois da autenticação (P7).
@@ -496,7 +496,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - 300 testes unitários e 97 de integração verdes;
     - no `dev`: a V5 foi aplicada; o e-mail chegou ao Mailpit; um token inválido deu 400; os logs não têm e-mail nem token, só ids.
 
-- **2026-12-14, T4.1:**
+- **2026-12-14, T4.1** (commit c0b744b):
   - `V6__login_ticket.sql` no autenticador: só o SHA-256 do tíquete (32 bytes, único), o Usuário, o vencimento (2 minutos) e o `used_at`. As linhas vencidas são apagadas a cada tíquete emitido.
   - O gerador e o hash dos segredos foram para `shared.security.SecretTokens`, usado pelos links de senha e pelo tíquete.
   - **O primeiro passo (`POST /auth/login`)** responde sempre `200`:
@@ -537,3 +537,27 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **Verificação:**
     - 300 testes unitários e 104 de integração verdes;
     - no `dev`, a V6 foi aplicada. O `login_admin` recebeu a escolha ("Plataforma", Demo A e Demo B), e o `choose demo-a` abriu a Sessão como `MANAGER`, com o cadastro do Admin criado na Demo A. O tíquete reusado deu 401. O novo login na "Plataforma" encerrou a Sessão da Demo A com `NEW_LOGIN`. O log não tem JWT, tíquete nem e-mail.
+
+- **2026-12-14, T4.2:**
+  - O `JwtTenantResolver` lê a claim `tenant` do JWT já conferido, no `SecurityContextHolder`. Saíram o `HeaderTenantResolver` e o `NoTenantResolver`. O `X-Tenant-ID` não existe mais em perfil nenhum.
+  - **O `TenantFilter` entrou na cadeia do Spring Security (P7)**, depois do `AuthorizationFilter`, o último filtro dela. A ordem passou a ser: `RequestIdFilter` → token e Sessão → autorização → `TenantFilter` → controller.
+    - Depois da autorização, e não logo depois da autenticação, como o plano dizia: sem Sessão, a resposta é `401` antes de qualquer conversa sobre Empresa (o aceite "sem Sessão, rota de Empresa dá `401`").
+    - O Spring Boot registra no Tomcat todo bean que é um `Filter`. Um `FilterRegistrationBean` desligado (`TenantFilterRegistration`) impede que ele rode duas vezes, a forma que a documentação do Spring Security recomenda para um filtro que é bean.
+  - **Decisão nova: a API ficou fechada por padrão.** A autorização passou de `anyRequest().permitAll()` para `anyRequest().authenticated()`. Só as rotas de entrada (login, escolha da Empresa e redefinição de senha) e o `/error` ficam abertos. Uma rota nova nasce protegida, e uma rota inexistente sem Sessão dá `401`, sem revelar que não existe.
+  - Numa Sessão "Plataforma", a rota de Empresa continua dando `400 TENANT_REQUIRED`. Uma Empresa suspensa com a Sessão aberta dá `403 TENANT_SUSPENDED` na requisição seguinte, porque o status continua lido a cada requisição.
+  - **Testes:**
+    - O `AbstractIntegrationTest` passou a abrir uma Sessão do Admin em cada Empresa usada, com o login de dois passos, e a guardá-la por execução. O Admin tem os poderes do Gestor numa Empresa (RN-16). Os `*IT` existentes não mudaram: o parâmetro `tenant` do `call` agora escolhe a Sessão, e não um header.
+    - A troca do Admin pelo Gestor, que aceita o Convite pelo Mailpit, continua na T4.3.
+    - O `TenantFilterTest` usa um resolver de teste que lê um atributo da requisição.
+    - O `JwtTenantResolverTest` é novo (5 testes): a claim vale; o header e o parâmetro são ignorados; a Sessão "Plataforma" e a requisição anônima ficam sem Empresa.
+    - O `TenantFromTokenIT` é novo (6 testes):
+      - o `TenantFilter` acha a Empresa do token;
+      - o `X-Tenant-ID: token-b` enviado de propósito numa Sessão da `token-a` é ignorado;
+      - sem Sessão, `401`, mesmo com o header;
+      - a Sessão "Plataforma" dá `400 TENANT_REQUIRED`;
+      - uma rota inexistente sem Sessão dá `401`;
+      - a suspensão vale na requisição seguinte de uma Sessão aberta.
+    - O `SessionIT` confere que um cookie quebrado numa rota de Empresa dá `401`; antes da T4.2, dava `400`.
+  - **Verificação:**
+    - 304 testes unitários e 111 de integração verdes;
+    - no `dev`, sem Sessão e com `X-Tenant-ID: demo-a`: `401`. Na "Plataforma": `400 TENANT_REQUIRED`. Na `demo-a` com `X-Tenant-ID: demo-b`: `200` com `"tenantSlug":"demo-a"`. O MDC mostra `[demo-a]` e o id do Usuário.

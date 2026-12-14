@@ -80,7 +80,7 @@ class TenantIsolationIT extends AbstractIntegrationTest {
         String before = call(HttpMethod.GET, "/platform/test/tenant-context", null, null).body();
 
         assertThat(call(HttpMethod.GET, "/tenant/info", "iso-a", null).status()).isEqualTo(200);
-        Reply withoutTenant = call(HttpMethod.GET, "/tenant/info", null, null);
+        Reply withoutTenant = call(HttpMethod.GET, "/tenant/info", null, null, platformSession());
         String after = call(HttpMethod.GET, "/platform/test/tenant-context", null, null).body();
 
         assertThat(withoutTenant.status()).isEqualTo(400);

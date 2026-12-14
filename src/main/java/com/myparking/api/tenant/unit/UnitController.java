@@ -17,7 +17,7 @@ import java.net.URI;
 import java.util.List;
 
 /**
- * As Unidades da Empresa da requisição (header {@code X-Tenant-ID} neste ciclo). Sem exclusão:
+ * As Unidades da Empresa da Sessão (a claim {@code tenant} do JWT). Sem exclusão:
  * uma Unidade tem Estadias no histórico (RN-15), então {@code DELETE} responde {@code 405}.
  */
 @RestController

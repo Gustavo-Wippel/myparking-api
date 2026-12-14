@@ -161,11 +161,13 @@ class SessionIT extends AbstractIntegrationTest {
     @Test
     void aBrokenCookieOnAnOpenRouteIsStill401() {
         // Um token inválido nunca é ignorado em silêncio: quem o mandou precisa saber que a Sessão acabou.
-        // Rota sem Empresa: até a T4.2, o TenantFilter roda antes da cadeia do Spring Security (P7) e
-        // recusaria a falta de Empresa antes de o token ser lido.
-        Reply reply = call(HttpMethod.GET, "/platform/tenants", null, null, withCookie("__Host-session=lixo"));
+        // Numa rota de Empresa também: desde a T4.2, o TenantFilter roda depois do token (P7). Antes, ele
+        // respondia 400 TENANT_REQUIRED sem o token ter sido lido.
+        Reply platform = call(HttpMethod.GET, "/platform/tenants", null, null, withCookie("__Host-session=lixo"));
+        Reply tenant = call(HttpMethod.GET, "/units", null, null, withCookie("__Host-session=lixo"));
 
-        assertThat(reply.status()).isEqualTo(401);
+        assertThat(platform.status()).isEqualTo(401);
+        assertThat(tenant.status()).isEqualTo(401);
     }
 
     private Reply me(Consumer<HttpHeaders> headers) {
