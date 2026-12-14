@@ -40,7 +40,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.HashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.function.Consumer;
@@ -356,17 +356,60 @@ abstract class AbstractIntegrationTest {
         assertThat(created.body()).contains("\"status\":\"ACTIVE\"");
     }
 
+    /** A senha dos Gestores dos testes (passa pela RN-13). */
+    static final String MANAGER_PASSWORD = "Gestor De Teste 2026!";
+
+    /** O e-mail do Gestor que a base cadastra numa Empresa. */
+    static String managerEmail(String slug) {
+        return "gestor@" + slug + ".test";
+    }
+
     /**
-     * As Sessões de Admin dentro de cada Empresa, usadas pelas chamadas com {@code tenant} (T4.2): a Empresa
-     * vem do JWT, e o Admin tem nela os poderes do Gestor (RN-16). Uma por Empresa e por execução.
+     * As Sessões do Gestor de cada Empresa, usadas pelas chamadas com {@code tenant} (T4.3): a Empresa vem
+     * do JWT (T4.2), e o Gestor entra pelo caminho real (cadastro pelo Admin, Convite, senha, login).
+     *
+     * <p>Uma por Empresa, guardada estática: o Argon2 e o tempo mínimo custam a cada login, e as Empresas
+     * de cada classe de teste são só dela (slugs próprios), então nenhuma classe herda a Sessão de outra.
      */
-    private static final Map<String, Login> tenantSessions = new ConcurrentHashMap<>();
+    private static final Map<String, Login> tenantSessions = new HashMap<>();
 
     private synchronized Login tenantSession(String tenant, boolean renew) {
-        if (renew) {
-            tenantSessions.remove(tenant);
+        Login session = renew ? null : tenantSessions.get(tenant);
+        if (session == null) {
+            if (!tenantSessions.containsKey(tenant)) {
+                inviteManager(tenant);
+            }
+            session = login(managerEmail(tenant), MANAGER_PASSWORD);
+            tenantSessions.put(tenant, session);
         }
-        return tenantSessions.computeIfAbsent(tenant, slug -> login(ADMIN_EMAIL, ADMIN_PASSWORD, slug));
+        return session;
+    }
+
+    /** O Admin cadastra o Gestor, e o Gestor define a senha pelo link do Convite, lido no Mailpit. */
+    private void inviteManager(String slug) {
+        String email = managerEmail(slug);
+        Reply registered = call(HttpMethod.POST, "/platform/tenants/" + tenantIdOf(slug) + "/managers", null,
+                "{\"name\":\"Gestor de Teste\",\"email\":\"%s\"}".formatted(email));
+        assertThat(registered.status()).as("cadastro do Gestor de %s", slug).isEqualTo(201);
+        Matcher link = Pattern.compile("#token=([A-Za-z0-9_-]{43})").matcher(lastMailTo(email));
+        assertThat(link.find()).as("o link do Convite de %s", email).isTrue();
+        Reply accepted = call(HttpMethod.POST, "/auth/password-reset/confirm", null,
+                "{\"token\":\"%s\",\"password\":\"%s\"}".formatted(link.group(1), MANAGER_PASSWORD));
+        assertThat(accepted.status()).as("Convite aceito por %s", email).isEqualTo(204);
+    }
+
+    /** O id de uma Empresa, pelo slug, lido direto no autenticador. */
+    static String tenantIdOf(String slug) {
+        try (Connection auth = authDatabase();
+             PreparedStatement sql = auth.prepareStatement("select id from tenant where slug = ?")) {
+            sql.setString(1, slug);
+            try (ResultSet row = sql.executeQuery()) {
+                assertThat(row.next()).as("a Empresa %s existe", slug).isTrue();
+                return row.getString(1);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Os headers da Sessão "Plataforma" do Admin (cookie e CSRF), para chamar uma rota fora de {@code /platform}. */

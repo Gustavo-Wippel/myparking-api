@@ -103,7 +103,7 @@ public class UserRegistrationService {
             return tokens.issue(registered.getId(), PasswordToken.Purpose.INVITE);
         });
         log.info("Usuário {} cadastrado como {} na Empresa {} por {}", registered.getId(), role, tenant.slug(),
-                registeredBy);
+                registeredBy == null ? "o sistema" : registeredBy);
 
         // 4. O Convite.
         sendInvite(tenant, registered, token);

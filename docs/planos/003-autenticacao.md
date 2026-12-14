@@ -171,7 +171,7 @@ Ao fim desta fase: toda requisição de **Empresa** usa a **Empresa** do JWT; o 
   - **Aceite:** um header `X-Tenant-ID` enviado de propósito é ignorado; sem **Sessão**, rota de **Empresa** dá `401`; o `TenantFilter` encontra a **Empresa** do token. (Isolamento, ADR 0011)
   - **Verificar:** o teste de integração
 
-- [ ] **T4.3: Os testes e o dev passam a fazer login**
+- [x] **T4.3: Os testes e o dev passam a fazer login**
   - **O que:**
     - O `AbstractIntegrationTest` ganha o login de verdade: cria a **Empresa**, o **Gestor** (aceitando o **Convite** pelo Mailpit) e guarda o cookie e o `XSRF-TOKEN` por **Empresa**, uma vez por classe (o Argon2 e o tempo mínimo custam a cada login).
     - Os `*IT` existentes trocam o header pelo login.
@@ -538,7 +538,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - 300 testes unitários e 104 de integração verdes;
     - no `dev`, a V6 foi aplicada. O `login_admin` recebeu a escolha ("Plataforma", Demo A e Demo B), e o `choose demo-a` abriu a Sessão como `MANAGER`, com o cadastro do Admin criado na Demo A. O tíquete reusado deu 401. O novo login na "Plataforma" encerrou a Sessão da Demo A com `NEW_LOGIN`. O log não tem JWT, tíquete nem e-mail.
 
-- **2026-12-14, T4.2:**
+- **2026-12-14, T4.2** (commit ce099c8):
   - O `JwtTenantResolver` lê a claim `tenant` do JWT já conferido, no `SecurityContextHolder`. Saíram o `HeaderTenantResolver` e o `NoTenantResolver`. O `X-Tenant-ID` não existe mais em perfil nenhum.
   - **O `TenantFilter` entrou na cadeia do Spring Security (P7)**, depois do `AuthorizationFilter`, o último filtro dela. A ordem passou a ser: `RequestIdFilter` → token e Sessão → autorização → `TenantFilter` → controller.
     - Depois da autorização, e não logo depois da autenticação, como o plano dizia: sem Sessão, a resposta é `401` antes de qualquer conversa sobre Empresa (o aceite "sem Sessão, rota de Empresa dá `401`").
@@ -561,3 +561,26 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **Verificação:**
     - 304 testes unitários e 111 de integração verdes;
     - no `dev`, sem Sessão e com `X-Tenant-ID: demo-a`: `401`. Na "Plataforma": `400 TENANT_REQUIRED`. Na `demo-a` com `X-Tenant-ID: demo-b`: `200` com `"tenantSlug":"demo-a"`. O MDC mostra `[demo-a]` e o id do Usuário.
+
+- **2026-12-14, T4.3:**
+  - **Testes:** o `AbstractIntegrationTest` cadastra um Gestor em cada Empresa usada (`gestor@<slug>.test`) pelo caminho real.
+    1. O Admin o cadastra pelo `POST /platform/tenants/{id}/managers`.
+    2. O link do Convite é lido no Mailpit.
+    3. A senha é definida pelo `POST /auth/password-reset/confirm`.
+    4. O Gestor faz o login.
+    
+    O cookie e o `XSRF-TOKEN` ficam guardados por Empresa. Os `*IT` existentes não mudaram: o `tenant` do `call` escolhe a Sessão do Gestor (na T4.2, era a do Admin).
+  - **Desvio do plano:** a Sessão fica guardada por Empresa durante a execução inteira, e não "uma vez por classe". Na prática dá no mesmo, porque cada classe cria Empresas com slugs só dela; e se uma classe encerrar a Sessão, a próxima chamada entra de novo.
+  - **`dev` (P6):** o `DemoTenantsInitializer` convida um Gestor em cada demo ACTIVE (`gestor@demo-a.myparking.local` e `gestor@demo-b.myparking.local`), se o e-mail ainda não existir. O link vai para o Mailpit, e a senha é definida por quem for usar a demo.
+    - **Ordem dos runners:** a ordem entre os `ApplicationRunner` não estava definida. Agora o `AdminBootstrap` vem primeiro, as migrations das Empresas (`TenantMigrationRunner`, `HIGHEST_PRECEDENCE + 10`) em seguida, e as demos por último, porque o cadastro do Gestor grava no banco da Empresa.
+    - O log do cadastro diz "por o sistema" quando ninguém da Sessão o fez.
+  - `docs/scripts/login.sh` já cobria o login na Empresa desde a T4.1 (`choose`). O `CLAUDE.md` ganhou uma linha sobre a autenticação, o script e o Mailpit.
+  - **O aceite "`grep -r X-Tenant-ID src` vazio":** sobram duas ocorrências, de propósito, nos testes que provam que o header é ignorado (`JwtTenantResolverTest` e `TenantFromTokenIT`). A T6.3 acrescenta outra. Os comentários do código que citavam o header foram atualizados na T4.2. As análises, os planos e os ADRs antigos mantêm o texto da época.
+  - **Verificação:**
+    - 304 testes unitários e 111 de integração verdes, agora com Gestores de verdade;
+    - no `dev`:
+      - os dois Gestores das demos foram convidados na subida, com os links no Mailpit;
+      - o fluxo inteiro passou com um Gestor separado ("Gestor Smoke", na `demo-a`), para não definir a senha dos Gestores das demos: cadastro 201 → Convite aceito 204 → login 200 (`MANAGER`, `demo-a`) → Unidade 201 → Tabela 200 → Check-in 201;
+      - o log não tem JWT, token nem e-mail.
+    
+    No banco do `dev` ficaram o "Gestor Smoke", a Unidade "Smoke T4.3" e uma Estadia aberta (`SMK4T43`) na `demo-a`.
