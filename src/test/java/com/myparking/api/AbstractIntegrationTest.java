@@ -1,6 +1,7 @@
 package com.myparking.api;
 
 import com.myparking.api.platform.TenantConnectionView;
+import com.myparking.api.shared.mail.EmailSender;
 import com.myparking.api.tenancy.TenantContext;
 import com.myparking.api.tenancy.TenantRegistry;
 import com.myparking.api.tenancy.crypto.CredentialCipher;
@@ -11,12 +12,17 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.lifecycle.Startables;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
@@ -26,10 +32,14 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.function.Consumer;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -59,7 +69,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"server.tomcat.threads.max=1", "server.tomcat.threads.min-spare=1"})
 @ActiveProfiles("test")
-@Import(AbstractIntegrationTest.TenantContextProbe.class)
+@Import({AbstractIntegrationTest.TenantContextProbe.class, AbstractIntegrationTest.MailProbe.class})
 abstract class AbstractIntegrationTest {
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -87,13 +97,21 @@ abstract class AbstractIntegrationTest {
             .withCopyFileToContainer(MountableFile.forHostPath("docker/postgres-tenants/init/01-create-provisioner.sh"),
                     "/docker-entrypoint-initdb.d/01-create-provisioner.sh");
 
+    /** O Mailpit (T3.1): recebe os e-mails pelo SMTP (1025) e os mostra pela API HTTP (8025). */
+    static final GenericContainer<?> MAILPIT = new GenericContainer<>("axllent/mailpit:v1.35")
+            .withExposedPorts(1025, 8025)
+            .waitingFor(Wait.forHttp("/api/v1/info").forPort(8025));
+
+    /** O front dos testes: a base de todo link de e-mail. */
+    static final String FRONT_URL = "https://app.myparking.test";
+
     /*
      * Sobem aqui, em paralelo, antes de qualquer coisa: com PER_CLASS, o Spring monta o contexto ao
      * criar a instância do teste, antes do ciclo do @Container. Quem os remove no fim é o Ryuk, um
      * container auxiliar do Testcontainers que apaga tudo quando a JVM do teste termina.
      */
     static {
-        Startables.deepStart(AUTH, TENANTS).join();
+        Startables.deepStart(AUTH, TENANTS, MAILPIT).join();
     }
 
     /** Liga a API aos containers: roda depois que eles sobem e antes do contexto do Spring. */
@@ -108,6 +126,10 @@ abstract class AbstractIntegrationTest {
         registry.add("myparking.jwt.secret", () -> JWT_SECRET);
         registry.add("myparking.admin.email", () -> ADMIN_EMAIL);
         registry.add("myparking.admin.password", () -> ADMIN_PASSWORD);
+        registry.add("spring.mail.host", MAILPIT::getHost);
+        registry.add("spring.mail.port", () -> MAILPIT.getMappedPort(1025));
+        registry.add("spring.mail.properties[mail.smtp.starttls.required]", () -> "false");
+        registry.add("myparking.mail.front-url", () -> FRONT_URL);
     }
 
     /**
@@ -123,12 +145,61 @@ abstract class AbstractIntegrationTest {
         }
     }
 
+    /**
+     * Outra rota só dos testes: envia um e-mail com um link montado pelo {@link EmailSender}, para o
+     * {@link MailIT} conferir que o header {@code Host} da requisição não muda o link.
+     */
+    @RestController
+    static class MailProbe {
+        private final EmailSender email;
+
+        MailProbe(EmailSender email) {
+            this.email = email;
+        }
+
+        @PostMapping("/platform/test/mail")
+        ResponseEntity<Void> send(@RequestParam String to) {
+            email.send(to, "Teste do MyParking", "Abra: " + email.link("/teste", "token-de-teste"));
+            return ResponseEntity.noContent().build();
+        }
+    }
+
+    /**
+     * O texto do e-mail mais recente para o endereço, lido pela API HTTP do Mailpit. Espera até 5 segundos.
+     * Falha o teste se não chegar nada.
+     */
+    static String lastMailTo(String address) {
+        String base = "http://" + MAILPIT.getHost() + ":" + MAILPIT.getMappedPort(8025);
+        RestClient mailpit = RestClient.create(base);
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (System.nanoTime() < deadline) {
+            JsonNode found = MAILPIT_JSON.readTree(mailpit.get()
+                    .uri(base + "/api/v1/search?query={query}", "to:\"" + address + "\"")
+                    .retrieve().body(String.class));
+            JsonNode messages = found.path("messages");
+            if (!messages.isEmpty()) {
+                String id = messages.get(0).path("ID").asString();
+                return MAILPIT_JSON.readTree(mailpit.get().uri("/api/v1/message/{id}", id)
+                        .retrieve().body(String.class)).path("Text").asString();
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        throw new AssertionError("nenhum e-mail chegou ao Mailpit para " + address);
+    }
+
+    private static final JsonMapper MAILPIT_JSON = JsonMapper.builder().build();
+
     /** A resposta: status, corpo e headers (Set-Cookie, Location...). */
     record Reply(int status, String body, HttpHeaders headers) {
     }
 
     @Value("${local.server.port}")
-    private int port;
+    int port;
 
     private RestClient client;
 

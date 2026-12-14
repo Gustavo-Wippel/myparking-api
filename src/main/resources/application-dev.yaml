@@ -12,11 +12,21 @@ spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/autenticador
 
+  mail:
+    # O Mailpit do docker-compose.yml: sem TLS, sem login.
+    host: localhost
+    port: 1025
+    properties:
+      "[mail.smtp.starttls.required]": false
+
 myparking:
   provisioning:
     # O postgres-tenants do docker-compose.yml.
     host: localhost
     port: 5433
+  mail:
+    # O front do dev (Vite). Os links dos e-mails apontam para ele.
+    front-url: http://localhost:5173
 
 logging:
   structured:

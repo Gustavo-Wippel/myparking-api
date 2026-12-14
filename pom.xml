@@ -43,6 +43,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <!-- E-mail (T3.1): JavaMailSender pelo SMTP; Mailpit no dev e nos testes. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
 
         <!-- Spring Security + OAuth2 Resource Server (plano 003, ADR 0011): a cadeia de filtros, o
              JwtEncoder/JwtDecoder (Nimbus) e a validação do token. No Boot 4, este é o nome novo do

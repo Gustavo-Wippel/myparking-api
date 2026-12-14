@@ -114,7 +114,7 @@ Ao fim desta fase: o **Admin** entra com e-mail e senha e administra as **Empres
 ## Fase 3: Cadastro do Gestor e Convite
 Ao fim desta fase: o **Admin** cadastra o **Gestor** de uma **Empresa**, o **Gestor** define a própria senha pelo **Convite** e consegue trocá-la ou redefini-la.
 
-- [ ] **T3.1: Envio de e-mail e o Mailpit**
+- [x] **T3.1: Envio de e-mail e o Mailpit**
   - **O que:**
     - Mailpit no `docker-compose.yml` (SMTP 1025, página 8025).
     - `spring-boot-starter-mail`; um `MailSender` nosso que monta o link com o endereço de `myparking.front-url`, nunca com o header `Host`.
@@ -391,7 +391,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - um token assinado com outro Perfil: 403;
     - `changedBy` no histórico.
 
-- **2026-12-14, T2.4:**
+- **2026-12-14, T2.4** (commit 77a44a0):
   - `V3__login_failure.sql`: a chave é o SHA-256 do e-mail normalizado (CHECK de 32 bytes); há contador, última falha e "bloqueado até".
   - **Decisão nova:** a janela de observação, um dos três parâmetros do OWASP Authentication Cheat Sheet, é de 15 minutos. As falhas contam como "seguidas" se a anterior foi há menos de 15 minutos; fora disso, a contagem recomeça.
   - Na quinta falha, o e-mail fica bloqueado por 15 minutos. Um login certo apaga a linha. As linhas vencidas são apagadas a cada falha registrada, sem tarefa agendada.
@@ -411,3 +411,23 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - os tempos ≥ 200 ms, com diferença média menor que 50 ms entre senha errada e e-mail inexistente.
     
     Cada teste usa um Admin próprio, para o bloqueio não travar o login dos outros testes.
+
+- **2026-12-14, T3.1:**
+  - O Mailpit (`axllent/mailpit:v1.35`) entrou no `docker-compose.yml` (SMTP 1025, página 8025) e nos testes, como um terceiro container do `AbstractIntegrationTest`. Os testes leem os e-mails pela API HTTP dele (`/api/v1/search` e `/api/v1/message/{ID}`, conferidos no OpenAPI do Mailpit).
+  - `spring-boot-starter-mail`. As propriedades `spring.mail.*` vêm de `MAIL_HOST`, `MAIL_PORT` (587), `MAIL_USERNAME` e `MAIL_PASSWORD`.
+    - STARTTLS obrigatório fora do `dev` e dos testes.
+    - Tempos máximos do SMTP de 5 s, 3 s e 5 s. Os padrões do JavaMail são infinitos, e a documentação do Spring Boot recomenda definir esses tempos.
+  - **Decisão nova (nome):** a propriedade ficou `myparking.mail.front-url`, e não `myparking.front-url`, junto com `myparking.mail.from`. O record `MailSettings` valida as duas na subida:
+    - o remetente é um endereço válido;
+    - o front é absoluto e https (http só no localhost), sem usuário, query nem fragmento (OWASP: "Ensure that the URL is using HTTPS").
+    
+    O `EmailSender` recusa subir sem `MAIL_HOST`.
+  - **Decisão nova:** o token vai no **fragmento** do link (`https://front/definir-senha#token=...`), não na query. O navegador não envia o fragmento a servidor nenhum: o token fica fora do log de acesso do front, de proxies e de CDNs, e também do `Referer`. O front o lê pelo JavaScript. Isso reforça o `Referrer-Policy: no-referrer` do D31.
+  - **Logs:**
+    - o assunto do e-mail, nunca o destinatário nem o corpo;
+    - na falha, só os tipos dos erros, porque a mensagem do JavaMail pode trazer o endereço.
+  - O envio é síncrono e a falha volta como `MailException`. A T3.2 e a T3.3 decidem o que fazer com ela. Na T3.3, o envio síncrono pode passar dos 200 ms do tempo mínimo e reabrir a diferença de tempo.
+  - **Testes:** a rota `/platform/test/mail`, só dos testes, envia um e-mail com link.
+    - O `MailIT` confere o link do front da configuração.
+    - Um POST escrito à mão num socket, com `Host: evil.com` e `X-Forwarded-Host: evil.com`, não muda o link. O cliente HTTP do Java não deixa trocar o `Host`, que é um header "restrito".
+  - **Verificação:** 296 testes unitários e 83 de integração verdes. No `dev`, a API sobe com o Mailpit, e a página `localhost:8025` responde. O primeiro e-mail real do `dev` vem na T3.2 (P6).

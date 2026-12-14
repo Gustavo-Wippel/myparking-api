@@ -50,6 +50,23 @@ spring:
         # O padrão do Spring é 2000, alto demais para uma resposta só.
         max-page-size: 100
 
+  mail:
+    # O servidor SMTP (T3.1). Sem MAIL_HOST, a API não sobe (MailSettings). Em produção, um serviço de
+    # envio (SES, SendGrid...) com SPF e DKIM no domínio do remetente, para o Convite não cair no spam.
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      # STARTTLS obrigatório: o e-mail leva um link com token, não pode trafegar aberto.
+      "[mail.smtp.starttls.enable]": true
+      "[mail.smtp.starttls.required]": ${MAIL_STARTTLS_REQUIRED:true}
+      # Os tempos padrão do JavaMail são infinitos: um servidor de e-mail travado prenderia a thread da
+      # requisição para sempre (recomendação da documentação do Spring Boot).
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 3000
+      "[mail.smtp.writetimeout]": 5000
+
   flyway:
     # Migrations do autenticador; as das Empresas ficarão em db/migration/tenant (rodadas pela API).
     locations: classpath:db/migration/autenticador
@@ -61,6 +78,12 @@ myparking:
     secret: ${JWT_SECRET}
     issuer: myparking
     audience: myparking-api
+  mail:
+    # O remetente dos e-mails e o endereço do front, base dos links dos e-mails (RN-12). O link NUNCA é
+    # montado com o header Host da requisição (Host header injection). Precisa ser https, menos no
+    # localhost. Sem FRONT_URL, a API não sobe.
+    from: ${MAIL_FROM:MyParking <nao-responda@myparking.local>}
+    front-url: ${FRONT_URL:}
   admin:
     # O primeiro Admin da plataforma (RN-18): usado só se ainda não existir nenhum. Sem Admin e sem
     # estas variáveis, a API não sobe (AdminBootstrap). Depois de criado, podem sair do ambiente.
