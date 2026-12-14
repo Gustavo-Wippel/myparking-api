@@ -84,6 +84,11 @@ public class User {
      * índice único simples valer como "sem diferenciar maiúsculas" (a CHECK do banco confere).
      * {@link Locale#ROOT}: com o locale do servidor, um "I" num servidor turco viraria "ı".
      */
+    /** Grava a senha nova (o hash, nunca o texto). */
+    public void changePassword(String newPasswordHash) {
+        this.passwordHash = Objects.requireNonNull(newPasswordHash);
+    }
+
     public static String normalizeEmail(String email) {
         return email == null ? null : email.strip().toLowerCase(Locale.ROOT);
     }

@@ -64,6 +64,7 @@ class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, "/auth/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/auth/logout").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/auth/password").authenticated()
                         .requestMatchers("/platform/**").hasRole(LoginRoles.PLATFORM_ADMIN)
                         .anyRequest().permitAll())
                 .oauth2ResourceServer(resourceServer -> resourceServer

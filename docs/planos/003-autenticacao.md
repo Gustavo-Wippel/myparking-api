@@ -136,7 +136,7 @@ Ao fim desta fase: o **Admin** cadastra o **Gestor** de uma **Empresa**, o **Ges
   - **Aceite:** o **Gestor** aparece nos dois bancos e o **Convite** chega ao Mailpit; com uma falha simulada entre a gravação na **Empresa** e a do autenticador, a nova tentativa dá `201` e não duplica nada; um e-mail com **Vínculo** ativo dá `500`, e o log não tem `ERROR` com *stack trace*. (RF-07, RN-11, RN-12, RN-19, ADR 0013, ADR 0015)
   - **Verificar:** o teste de integração; Mailpit; `psql` nos dois bancos
 
-- [ ] **T3.3: Definir a senha pelo link; esqueci a senha; trocar a senha**
+- [x] **T3.3: Definir a senha pelo link; esqueci a senha; trocar a senha**
   - **O que:**
     - `POST /auth/password-reset/confirm`: token e senha nova numa única chamada; vale para **Convite** e redefinição; marca o token como usado; a redefinição encerra todas as **Sessões** do **Usuário**.
     - `POST /auth/password-reset`: resposta sempre igual, tempo mínimo, no máximo 3 e-mails por hora por e-mail (`password_reset_request`, por hash), token de 30 minutos.
@@ -432,7 +432,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - Um POST escrito à mão num socket, com `Host: evil.com` e `X-Forwarded-Host: evil.com`, não muda o link. O cliente HTTP do Java não deixa trocar o `Host`, que é um header "restrito".
   - **Verificação:** 296 testes unitários e 83 de integração verdes. No `dev`, a API sobe com o Mailpit, e a página `localhost:8025` responde. O primeiro e-mail real do `dev` vem na T3.2 (P6).
 
-- **2026-12-14, T3.2:**
+- **2026-12-14, T3.2** (commit f529be2):
   - **Migrations:**
     - Empresa: `V6__tenant_user.sql`. O id é o mesmo do Usuário no autenticador. Tem CHECKs de nome, e-mail em minúsculas e Perfil (`MANAGER`, `OPERATOR`, `CONSULTANT`), e um índice único no e-mail.
     - Autenticador: `V4__password_token.sql`. Tem um id próprio, o hash SHA-256 do token (único, 32 bytes), a finalidade `INVITE` ou `RESET`, o vencimento e o `used_at`, que marca o uso único.
@@ -461,3 +461,37 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - no `dev`: a V4 foi aplicada no autenticador e a V6 nas Empresas; o cadastro de um Gestor na `demo-b` deu 201, e o Convite chegou ao Mailpit; o mesmo e-mail de novo deu 500, com o `WARN` sem stack trace.
     
     O Gestor "Gestor Dev" ficou no banco do `dev`, com o Convite pendente.
+
+- **2026-12-14, T3.3:**
+  - `V5__password_reset_request.sql`: uma linha por pedido, com o SHA-256 do e-mail. Vale também para os e-mails inexistentes; contar só os que existem revelaria quais existem.
+  - **O limite de 3 por hora registra antes e conta depois.** Dois pedidos simultâneos podem os dois ficar sem e-mail, mas nunca os dois enviar além do limite. A falha é para o lado seguro, sem trava.
+  - **Decisão nova:** o e-mail de redefinição sai em segundo plano (`applicationTaskExecutor`, com o MDC copiado para o `requestId` seguir no log).
+    - Era o risco anotado na T3.1: enviado na própria requisição, o tempo do SMTP só entraria no caminho do e-mail existente e reabriria a diferença de tempo.
+    - Medido no `dev`, fora do aquecimento: cerca de 205 ms nos dois casos.
+    - O Convite (T3.2) continua síncrono: quem cadastra precisa saber da falha, e o Admin é de confiança.
+  - **`POST /auth/password-reset`:** `202`, sempre com "Se o e-mail estiver cadastrado, você receberá um link.".
+  - **`POST /auth/password-reset/confirm`** serve ao Convite e à redefinição; responde `204`.
+    - O token é buscado com `SELECT ... FOR UPDATE`: dois usos simultâneos esperam um pelo outro.
+    - A senha nova é conferida antes de consumir o token: uma senha fraca devolve os erros, e o link continua valendo.
+    - Inexistente, usado ou vencido dão a mesma recusa, `400 INVALID_PASSWORD_LINK`.
+    - Ao definir a senha, todos os links abertos do Usuário caem.
+    - A redefinição encerra todas as Sessões (`PASSWORD_RESET`).
+  - **Decisão nova:** definir a senha pelo link tira o bloqueio por tentativas. Quem usa o link provou ser o dono do e-mail, a saída que o OWASP sugere para o bloqueio provocado por terceiros.
+  - **`PUT /auth/password`** exige Sessão e CSRF e responde `204`.
+    - A senha atual errada dá `400 WRONG_CURRENT_PASSWORD`, e não `401`, porque a Sessão continua válida.
+    - **Decisão nova:** errar a senha atual conta no bloqueio por tentativas (RN-04). Senão, uma Sessão roubada testaria senhas sem limite.
+    - A troca encerra as outras Sessões (`PASSWORD_CHANGED`), menos a atual.
+  - **Testes:** o `PasswordIT` tem 8 testes:
+    - o Convite serve uma vez, e uma senha fraca não gasta o link;
+    - a redefinição encerra as duas Sessões, e a senha nova funciona;
+    - link vencido e link inexistente dão a mesma recusa;
+    - para um e-mail inexistente, a mesma resposta, ≥ 200 ms e nenhum e-mail;
+    - o quarto pedido não envia nada;
+    - a redefinição tira o bloqueio;
+    - a troca mantém a Sessão atual e encerra a outra;
+    - a troca sem Sessão dá 401, e sem CSRF dá 403.
+    
+    O `insertAdmin` e o `mailCountTo` foram para a base.
+  - **Verificação:**
+    - 300 testes unitários e 97 de integração verdes;
+    - no `dev`: a V5 foi aplicada; o e-mail chegou ao Mailpit; um token inválido deu 400; os logs não têm e-mail nem token, só ids.

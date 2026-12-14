@@ -13,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -30,6 +31,8 @@ import org.testcontainers.utility.MountableFile;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -192,7 +195,36 @@ abstract class AbstractIntegrationTest {
         throw new AssertionError("nenhum e-mail chegou ao Mailpit para " + address);
     }
 
+    /** Quantos e-mails o Mailpit recebeu para o endereço. */
+    static int mailCountTo(String address) {
+        String base = "http://" + MAILPIT.getHost() + ":" + MAILPIT.getMappedPort(8025);
+        return MAILPIT_JSON.readTree(RestClient.create(base).get()
+                        .uri(base + "/api/v1/search?query={query}", "to:\"" + address + "\"")
+                        .retrieve().body(String.class))
+                .path("messages_count").asInt();
+    }
+
     private static final JsonMapper MAILPIT_JSON = JsonMapper.builder().build();
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    /**
+     * Um Admin a mais, gravado direto no autenticador, com a senha dada: para os testes que bloqueiam,
+     * trocam ou redefinem a senha sem atrapalhar o Admin principal, que os outros testes usam.
+     */
+    String insertAdmin(String email, String password) throws SQLException {
+        try (Connection auth = authDatabase(); PreparedStatement sql = auth.prepareStatement(
+                "insert into app_user (id, email, password_hash, platform_admin, version, created_at, updated_at) "
+                        + "values (gen_random_uuid(), ?, ?, true, 0, now(), now()) returning id")) {
+            sql.setString(1, email);
+            sql.setString(2, passwordEncoder.encode(password));
+            try (ResultSet row = sql.executeQuery()) {
+                row.next();
+                return row.getString(1);
+            }
+        }
+    }
 
     /** A resposta: status, corpo e headers (Set-Cookie, Location...). */
     record Reply(int status, String body, HttpHeaders headers) {

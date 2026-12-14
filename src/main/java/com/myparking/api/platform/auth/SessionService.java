@@ -40,6 +40,16 @@ public class SessionService implements SessionChecker {
                 .isPresent();
     }
 
+    /**
+     * Encerra todas as Sessões do Usuário, menos uma (a da troca de senha, RN-08); {@code null} para
+     * encerrar todas (a redefinição pelo link).
+     */
+    public void endAllOf(UUID userId, RevokeReason reason, UUID except) {
+        sessions.findByUserIdAndRevokedAtIsNull(userId).stream()
+                .filter(session -> !session.getId().equals(except))
+                .forEach(session -> session.revoke(reason, clock.instant()));
+    }
+
     /** Encerra uma Sessão (logout). Encerrar de novo não muda nada. */
     public void end(UUID sessionId, RevokeReason reason) {
         sessions.findById(sessionId).ifPresent(session -> {

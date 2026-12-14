@@ -1,9 +1,7 @@
 package com.myparking.api;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -22,9 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LoginThrottleIT extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "Cavalo Bateria 7 Grampo!";
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
 
     @Test
     void theSixthAttemptIsRefusedEvenWithTheRightPassword() throws Exception {
@@ -115,13 +110,7 @@ class LoginThrottleIT extends AbstractIntegrationTest {
     /** Um Admin novo para cada teste: o bloqueio de um não pode atrapalhar o login dos outros testes. */
     private String newAdmin() throws SQLException {
         String email = "bloqueio-" + UUID.randomUUID() + "@myparking.test";
-        try (Connection auth = authDatabase(); PreparedStatement sql = auth.prepareStatement(
-                "insert into app_user (id, email, password_hash, platform_admin, version, created_at, updated_at) "
-                        + "values (gen_random_uuid(), ?, ?, true, 0, now(), now())")) {
-            sql.setString(1, email);
-            sql.setString(2, passwordEncoder.encode(PASSWORD));
-            sql.executeUpdate();
-        }
+        insertAdmin(email, PASSWORD);
         return email;
     }
 
