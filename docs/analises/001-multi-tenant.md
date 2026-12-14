@@ -58,8 +58,8 @@ Ao final do ciclo, o Gustavo deve saber explicar e demonstrar:
   - O **Vínculo** de um **Consultor** só é concedido e revogado pelo **Gestor** da **Empresa**.
   - O **Consultor** só tem acesso de leitura ("por enquanto").
   - O **Gestor** acessa todas as **Unidades**; o **Operador**, só as atribuídas a ele; o **Consultor**, todas, só para leitura.
-  - O autenticador guarda **Usuário**, **Empresa** e **Vínculo** (quem é e em qual **Empresa**). O banco da **Empresa** guarda as **Unidades** e a atribuição **Operador**↔**Unidade** (o que pode fazer lá dentro).
-  - O **Admin da plataforma** não acessa dados operacionais das **Empresas**.
+  - O autenticador guarda **Usuário**, **Empresa** e **Vínculo** (quem é e em qual **Empresa**). O banco da **Empresa** guarda as **Unidades** e a atribuição **Operador**↔**Unidade** (o que pode fazer lá dentro). *Revisto na análise 003 ([0013](../decisoes/0013-autenticador-so-autentica.md)): o autenticador guarda só a existência do **Vínculo**; **Perfil**, nome e **Unidades** moram no banco da **Empresa**.*
+  - ~~O **Admin da plataforma** não acessa dados operacionais das **Empresas**.~~ *Revisto na análise 003 ([0014](../decisoes/0014-admin-com-acesso-a-todas-as-empresas.md)).*
   - A validação do token a cada requisição, com expiração curta, refresh token e revogação, levantada pelo Gustavo.
   - Registrar **quem** fez cada mudança de status de **Empresa** (hoje só se registram a data e o motivo).
 - **Ciclo de check-in e checkout:** **Unidades**, **Clientes**, veículos e sessões de estacionamento.
@@ -92,7 +92,7 @@ Ao final do ciclo, o Gustavo deve saber explicar e demonstrar:
 - **RN-02:** Requisições de uma **Empresa suspensa** são recusadas com uma mensagem clara, e os dados dela são preservados.
 - **RN-03:** Requisições para uma **Empresa** inexistente são recusadas sem revelar quais **Empresas** existem.
 - **RN-04:** Somente o **Admin da plataforma** cadastra, suspende, reativa e reprocessa **Empresas**.
-- **RN-05:** O **Admin da plataforma** não acessa dados operacionais das **Empresas**.
+- **RN-05:** ~~O **Admin da plataforma** não acessa dados operacionais das **Empresas**.~~ *Substituída em 2026-12-14 pela [0014](../decisoes/0014-admin-com-acesso-a-todas-as-empresas.md): o **Admin** pode atuar em qualquer **Empresa**.*
 - **RN-06:** Uma **Empresa** nova só fica disponível depois que o banco dela estiver criado e com todas as migrations aplicadas.
 - **RN-07:** Uma **Empresa** reativada volta a ter acesso aos mesmos dados que tinha antes da suspensão.
 - **RN-08:** Nenhum dado de uma **Empresa** pode ser lido ou gravado por uma requisição de outra **Empresa**.

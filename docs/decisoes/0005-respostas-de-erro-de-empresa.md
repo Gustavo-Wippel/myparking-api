@@ -4,6 +4,7 @@
 - **Data:** 2026-12-03
 - **Decidido por:** Gustavo
 - **Análise de origem:** [001](../analises/001-multi-tenant.md)
+- **Complementado por:** [0015](0015-nao-revelar-se-um-email-existe.md) (erros de autenticação; a chave `X-Platform-Key` e o `PLATFORM_KEY_INVALID` deixam de existir)
 
 ## Contexto e problema
 A API não tinha um formato de erro padrão (havia um TODO no `ParkingController`). O multi-tenant cria situações novas de erro: requisição sem **Empresa**, **Empresa** inexistente, **Empresa suspensa** e **Empresa** temporariamente indisponível. A forma de responder faz parte do contrato da API com os clientes e tem implicações de segurança.
