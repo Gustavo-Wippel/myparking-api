@@ -27,7 +27,8 @@ import java.util.Optional;
  * </pre>
  *
  * <ul>
- *   <li>{@code /platform/**} não tem Empresa (RF-07): o filtro nem roda.</li>
+ *   <li>{@code /platform/**} não tem Empresa (RF-07), e {@code /auth/**} vem antes dela (login,
+ *       Sessão; plano 003): o filtro nem roda.</li>
  *   <li>Sem Empresa: {@code 400 TENANT_REQUIRED} (ADR 0005).</li>
  *   <li>Valor fora do formato de um slug, ou Empresa inexistente: {@code 403} genérico, sem dizer
  *       qual dos dois (RN-03). Um valor fora do formato não vai para o log nem para o MDC.</li>
@@ -52,7 +53,7 @@ public class TenantFilter extends OncePerRequestFilter {
     public static final String MDC_KEY = "tenant";
 
     /** Rotas sem Empresa. */
-    static final List<String> EXEMPT_PREFIXES = List.of("/platform");
+    static final List<String> EXEMPT_PREFIXES = List.of("/platform", "/auth");
 
     private final TenantResolver resolver;
     private final TenantRegistry registry;

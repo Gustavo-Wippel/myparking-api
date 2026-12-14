@@ -66,7 +66,7 @@ Ao fim desta fase: o Spring Security está na API sem mudar o comportamento atua
 ## Fase 2: Login do Admin e Sessão
 Ao fim desta fase: o **Admin** entra com e-mail e senha e administra as **Empresas** pela **Sessão**; a `X-Platform-Key` deixa de existir.
 
-- [ ] **T2.1: Login e emissão do JWT**
+- [x] **T2.1: Login e emissão do JWT**
   - **O que:**
     - `POST /auth/login` (por enquanto só para o **Admin**, numa **Sessão** "Plataforma"): confere e-mail e senha pelo `DaoAuthenticationProvider` do Spring, que calcula um hash falso quando o e-mail não existe; grava a `user_session` (vence em 4 horas); emite o JWT com o `NimbusJwtEncoder` (HS256; `sub`, `sid`, `role`, `iss`, `aud`, `exp` igual ao vencimento da **Sessão**); devolve o cookie `HttpOnly`, `Secure`, `SameSite=Strict`, com `Max-Age` de 4 horas.
     - Toda falha: `401 INVALID_CREDENTIALS`, "E-mail ou senha incorretos.".
@@ -319,7 +319,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - Os erros saem como `400 VALIDATION_ERROR`, no formato `errors` da validação de campos, todos de uma vez, sem a senha.
   - Verificação: 18 testes novos (`PasswordConfigTest` e `PasswordPolicyTest`).
 
-- **2026-12-14, T1.3:**
+- **2026-12-14, T1.3** (commit fd976a2):
   - `V2__auth.sql` com `app_user`, `membership`, `user_session` e `tenant_status_history.changed_by`.
   - **Decisão nova (mesma RN-01, outro meio):** o e-mail é gravado já normalizado (sem espaços nas pontas e em minúsculas, com `Locale.ROOT`). Uma CHECK no banco garante isso, e um `UNIQUE` simples passa a valer como "sem diferenciar maiúsculas". O plano previa um índice de expressão sobre `lower(email)`. Assim as buscas usam o índice direto, e um e-mail fora do padrão gravado por fora da API é recusado.
   - **Acréscimo:** a coluna `user_session.revoke_reason` registra por que a Sessão foi encerrada (logout, troca de senha, revogação). Uma CHECK exige o motivo em toda Sessão encerrada e o proíbe nas ativas.
@@ -333,3 +333,15 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **Verificação:**
     - 263 testes unitários e 52 de integração verdes. Os novos são o `UuidV7Test`, o `AdminBootstrapTest` e o `AdminBootstrapIT`, que testa as restrições do banco direto pelo JDBC.
     - No `dev`, a V2 rodou sobre o banco existente e o Admin nasceu com `{argon2}$argon2id$v=19$m=19456,t=2,p=1$...`.
+
+- **2026-12-14, T2.1:**
+  - `POST /auth/login` para o Admin (Sessão "Plataforma"). O `DaoAuthenticationProvider` é criado dentro do `LoginService`, sem virar bean.
+    - Conferido no código-fonte do Spring Security 7.0.7: para um e-mail inexistente, ele calcula o hash de uma senha falsa (`mitigateAgainstTimingAttack`).
+    - Um `UserDetailsService` ou `AuthenticationManager` exposto como bean mudaria a configuração automática do Spring Security.
+    - Um Usuário com o Convite pendente (sem hash) é tratado como inexistente: mesmo tempo, mesma resposta.
+  - `user_session` com o vencimento fixo de 4 horas (`Session.DURATION`, D12). O JWT leva `iss`, `aud`, `sub`, `sid`, `role`, `iat` e `exp`, e `tenant` só nas Sessões de Empresa.
+  - **Decisão nova:** o cookie se chama `__Host-session`. Com o prefixo `__Host-`, o navegador exige `Secure`, `Path=/` e nenhum `Domain`, e um subdomínio não consegue gravar outro cookie com o mesmo nome (OWASP Session Management Cheat Sheet).
+  - **Achado:** o `Jwt.getIssuer()` do Spring converte o `iss` para URL e falha com "myparking". A RFC 7519 aceita texto simples, e o validador do Spring compara como texto. A leitura usa `getClaimAsString("iss")`.
+  - O `LoginRequest` limita a senha a 256 caracteres (para ninguém mandar megabytes ao hash) e esconde os campos no `toString`. `/auth/**` entrou nas rotas sem Empresa do `TenantFilter`.
+  - O helper de teste `call` passou a devolver os headers e a aceitar headers a mais (cookie e CSRF nas próximas tarefas).
+  - Verificação: 268 testes unitários e 57 de integração verdes. O `LoginIT` cobre o cookie, a Sessão no banco, as claims sem dado sensível e as respostas iguais para senha errada, e-mail inexistente e Convite pendente.

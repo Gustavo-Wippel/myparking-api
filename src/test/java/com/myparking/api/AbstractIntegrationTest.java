@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -27,6 +28,7 @@ import java.sql.SQLException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -122,7 +124,8 @@ abstract class AbstractIntegrationTest {
         }
     }
 
-    record Reply(int status, String body) {
+    /** A resposta: status, corpo e headers (Set-Cookie, Location...). */
+    record Reply(int status, String body, HttpHeaders headers) {
     }
 
     @Value("${local.server.port}")
@@ -161,6 +164,12 @@ abstract class AbstractIntegrationTest {
 
     /** Uma requisição HTTP de verdade à API; a chave da plataforma vai sozinha nas rotas /platform. */
     Reply call(HttpMethod method, String path, String tenant, String json) {
+        return call(method, path, tenant, json, headers -> {
+        });
+    }
+
+    /** O mesmo, com headers a mais (Cookie, X-XSRF-TOKEN...). */
+    Reply call(HttpMethod method, String path, String tenant, String json, Consumer<HttpHeaders> extraHeaders) {
         if (client == null) {
             client = RestClient.builder().baseUrl("http://localhost:" + port).build();
         }
@@ -171,12 +180,13 @@ abstract class AbstractIntegrationTest {
             if (tenant != null) {
                 headers.set("X-Tenant-ID", tenant);
             }
+            extraHeaders.accept(headers);
         });
         if (json != null) {
             request.contentType(MediaType.APPLICATION_JSON).body(json);
         }
         return request.exchange((req, res) -> new Reply(res.getStatusCode().value(),
-                new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+                new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8), res.getHeaders()));
     }
 
     private static String randomSecret() {
