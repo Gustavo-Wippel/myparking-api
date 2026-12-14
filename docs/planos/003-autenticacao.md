@@ -44,7 +44,7 @@ Ao fim desta fase: o Spring Security está na API sem mudar o comportamento atua
   - **Aceite:** todos os testes existentes passam sem mudança; a API não sobe sem `JWT_SECRET` ou com uma chave curta. (base para a ADR 0011)
   - **Verificar:** `./mvnw verify`; subir sem `JWT_SECRET` e ver a mensagem de erro
 
-- [ ] **T1.2: Hash e regras de senha**
+- [x] **T1.2: Hash e regras de senha**
   - **O que:**
     - `PasswordEncoder` como `DelegatingPasswordEncoder` com o Argon2id por padrão (BouncyCastle, P5), nos parâmetros mínimos do OWASP ou acima.
     - `PasswordPolicy`: 15 a 64 caracteres, pelo menos uma maiúscula, um número e um caractere especial, espaços e acentos aceitos, fora da lista de senhas comuns (`common-passwords.txt`, carregada uma vez). Os erros vêm todos de uma vez, como no **Catálogo de veículos**.
@@ -300,9 +300,21 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
 
 > O hash de cada tarefa entra no commit da tarefa seguinte (evita um commit só para o hash, como no plano 002).
 
-- **2026-12-14, T1.1:**
+- **2026-12-14, T1.1** (commit c025d9f):
   - Spring Security entrou com o starter `spring-boot-starter-security-oauth2-resource-server`, o nome novo no Boot 4; o antigo, `spring-boot-starter-oauth2-resource-server`, está deprecated (conferido no POM publicado no Maven Central).
   - A `SecurityFilterChain` libera tudo e desliga sessão HTTP, formulário, HTTP Basic, logout padrão e *request cache*. O CSRF fica desligado até a T2.3, quando o cookie passa a existir.
   - `JwtProperties` valida o `JWT_SECRET` na subida: presente, Base64 e com pelo menos 32 bytes (RFC 8725, seção 3.5).
   - **Adiantado da T2.1/T2.2:** o `JwtEncoder` e o `JwtDecoder` (só HS256, com `iss` e `aud` conferidos) já existem em `JwtConfig`. Com um `JwtDecoder` próprio, o Spring Boot não cria o usuário em memória com senha gerada (o log não tem "generated security password").
   - Verificação: 236 testes unitários (8 novos da `JwtPropertiesTest`) e 47 de integração verdes, sem mudar nenhum teste existente além de passar a chave ao `AbstractIntegrationTest`.
+
+- **2026-12-14, T1.2:**
+  - `PasswordConfig`: `DelegatingPasswordEncoder` com o Argon2id (`m=19456 KiB, t=2, p=1`), o mínimo do OWASP Password Storage Cheat Sheet. O padrão do Spring (`defaultsForSpringSecurity_v5_8`, 16 MiB) fica abaixo desse mínimo. BouncyCastle `bcprov-jdk18on` 1.87, com versão fixa no `pom.xml`, porque o Spring Boot não a gerencia.
+  - **Decisão nova (segue o NIST, que já é a base da ADR 0016):** a senha é normalizada em NFC antes do hash e antes de contar os caracteres (SP 800-63B-4, 3.1.1.2). Sem isso, "é" digitado em outro teclado não conferiria.
+  - `PasswordPolicy` (RN-13):
+    - conta por *code point*;
+    - o espaço é aceito, mas não conta como caractere especial;
+    - "É" conta como maiúscula.
+  - **Lista de senhas comuns:** `security/common-passwords.txt`, com 11.145 senhas de 15 a 64 caracteres do SecLists (MIT; as listas NCSC 100k e xato 1M), em minúsculas. A comparação usa a senha inteira, sem diferenciar maiúsculas, como pede o NIST.
+  - **Decisão nova:** a senha também não pode ser igual ao e-mail do próprio Usuário, inteiro ou só a parte antes do @. É uma "palavra do contexto" do NIST. O nome do serviço sozinho ("myparking") já fica abaixo dos 15 caracteres.
+  - Os erros saem como `400 VALIDATION_ERROR`, no formato `errors` da validação de campos, todos de uma vez, sem a senha.
+  - Verificação: 18 testes novos (`PasswordConfigTest` e `PasswordPolicyTest`).
