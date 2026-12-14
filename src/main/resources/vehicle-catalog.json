@@ -1,0 +1,229 @@
+{
+  "brands": [
+    {
+      "name": "Fiat",
+      "models": [
+        { "name": "Argo", "type": "CAR" },
+        { "name": "Cronos", "type": "CAR" },
+        { "name": "Fastback", "type": "CAR" },
+        { "name": "Mobi", "type": "CAR" },
+        { "name": "Palio", "type": "CAR" },
+        { "name": "Pulse", "type": "CAR" },
+        { "name": "Strada", "type": "CAR" },
+        { "name": "Toro", "type": "CAR" },
+        { "name": "Uno", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Volkswagen",
+      "models": [
+        { "name": "Amarok", "type": "CAR" },
+        { "name": "Fox", "type": "CAR" },
+        { "name": "Gol", "type": "CAR" },
+        { "name": "Nivus", "type": "CAR" },
+        { "name": "Polo", "type": "CAR" },
+        { "name": "Saveiro", "type": "CAR" },
+        { "name": "T-Cross", "type": "CAR" },
+        { "name": "Virtus", "type": "CAR" },
+        { "name": "Voyage", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Chevrolet",
+      "models": [
+        { "name": "Celta", "type": "CAR" },
+        { "name": "Cruze", "type": "CAR" },
+        { "name": "Montana", "type": "CAR" },
+        { "name": "Onix", "type": "CAR" },
+        { "name": "Onix Plus", "type": "CAR" },
+        { "name": "Prisma", "type": "CAR" },
+        { "name": "S10", "type": "CAR" },
+        { "name": "Spin", "type": "CAR" },
+        { "name": "Tracker", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Toyota",
+      "models": [
+        { "name": "Corolla", "type": "CAR" },
+        { "name": "Corolla Cross", "type": "CAR" },
+        { "name": "Etios", "type": "CAR" },
+        { "name": "Hilux", "type": "CAR" },
+        { "name": "SW4", "type": "CAR" },
+        { "name": "Yaris", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Hyundai",
+      "models": [
+        { "name": "Creta", "type": "CAR" },
+        { "name": "HB20", "type": "CAR" },
+        { "name": "HB20S", "type": "CAR" },
+        { "name": "Tucson", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Jeep",
+      "models": [
+        { "name": "Commander", "type": "CAR" },
+        { "name": "Compass", "type": "CAR" },
+        { "name": "Renegade", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Renault",
+      "models": [
+        { "name": "Duster", "type": "CAR" },
+        { "name": "Kardian", "type": "CAR" },
+        { "name": "Kwid", "type": "CAR" },
+        { "name": "Logan", "type": "CAR" },
+        { "name": "Oroch", "type": "CAR" },
+        { "name": "Sandero", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Honda",
+      "models": [
+        { "name": "City", "type": "CAR" },
+        { "name": "Civic", "type": "CAR" },
+        { "name": "Fit", "type": "CAR" },
+        { "name": "HR-V", "type": "CAR" },
+        { "name": "WR-V", "type": "CAR" },
+        { "name": "Biz", "type": "MOTORCYCLE" },
+        { "name": "CB 300F Twister", "type": "MOTORCYCLE" },
+        { "name": "CG 160", "type": "MOTORCYCLE" },
+        { "name": "NXR 160 Bros", "type": "MOTORCYCLE" },
+        { "name": "PCX", "type": "MOTORCYCLE" },
+        { "name": "Pop 110i", "type": "MOTORCYCLE" },
+        { "name": "XRE 300", "type": "MOTORCYCLE" },
+        { "name": "Outro (carro)", "type": "CAR" },
+        { "name": "Outro (moto)", "type": "MOTORCYCLE" }
+      ]
+    },
+    {
+      "name": "Nissan",
+      "models": [
+        { "name": "Frontier", "type": "CAR" },
+        { "name": "Kicks", "type": "CAR" },
+        { "name": "March", "type": "CAR" },
+        { "name": "Versa", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Ford",
+      "models": [
+        { "name": "EcoSport", "type": "CAR" },
+        { "name": "Fiesta", "type": "CAR" },
+        { "name": "Ka", "type": "CAR" },
+        { "name": "Ranger", "type": "CAR" },
+        { "name": "Territory", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Peugeot",
+      "models": [
+        { "name": "208", "type": "CAR" },
+        { "name": "2008", "type": "CAR" },
+        { "name": "3008", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Citroën",
+      "models": [
+        { "name": "Aircross", "type": "CAR" },
+        { "name": "C3", "type": "CAR" },
+        { "name": "C4 Cactus", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "BYD",
+      "models": [
+        { "name": "Dolphin", "type": "CAR" },
+        { "name": "Dolphin Mini", "type": "CAR" },
+        { "name": "Seal", "type": "CAR" },
+        { "name": "Song Plus", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Kia",
+      "models": [
+        { "name": "Cerato", "type": "CAR" },
+        { "name": "Picanto", "type": "CAR" },
+        { "name": "Sportage", "type": "CAR" },
+        { "name": "Stonic", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Caoa Chery",
+      "models": [
+        { "name": "Arrizo 6", "type": "CAR" },
+        { "name": "Tiggo 5x", "type": "CAR" },
+        { "name": "Tiggo 7", "type": "CAR" },
+        { "name": "Tiggo 8", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "Mitsubishi",
+      "models": [
+        { "name": "ASX", "type": "CAR" },
+        { "name": "L200", "type": "CAR" },
+        { "name": "Outlander", "type": "CAR" },
+        { "name": "Pajero", "type": "CAR" },
+        { "name": "Outro (carro)", "type": "CAR" }
+      ]
+    },
+    {
+      "name": "BMW",
+      "models": [
+        { "name": "320i", "type": "CAR" },
+        { "name": "X1", "type": "CAR" },
+        { "name": "G 310 R", "type": "MOTORCYCLE" },
+        { "name": "R 1250 GS", "type": "MOTORCYCLE" },
+        { "name": "Outro (carro)", "type": "CAR" },
+        { "name": "Outro (moto)", "type": "MOTORCYCLE" }
+      ]
+    },
+    {
+      "name": "Yamaha",
+      "models": [
+        { "name": "Crosser 150", "type": "MOTORCYCLE" },
+        { "name": "Factor 150", "type": "MOTORCYCLE" },
+        { "name": "Fazer 250", "type": "MOTORCYCLE" },
+        { "name": "Lander 250", "type": "MOTORCYCLE" },
+        { "name": "MT-03", "type": "MOTORCYCLE" },
+        { "name": "NMax 160", "type": "MOTORCYCLE" },
+        { "name": "Outro (moto)", "type": "MOTORCYCLE" }
+      ]
+    },
+    {
+      "name": "Kawasaki",
+      "models": [
+        { "name": "Ninja 400", "type": "MOTORCYCLE" },
+        { "name": "Versys 300", "type": "MOTORCYCLE" },
+        { "name": "Z400", "type": "MOTORCYCLE" },
+        { "name": "Outro (moto)", "type": "MOTORCYCLE" }
+      ]
+    },
+    {
+      "name": "Outra",
+      "models": [
+        { "name": "Outro (carro)", "type": "CAR" },
+        { "name": "Outro (moto)", "type": "MOTORCYCLE" }
+      ]
+    }
+  ]
+}

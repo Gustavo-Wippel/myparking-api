@@ -31,6 +31,17 @@ spring:
     hibernate:
       # Quem cria e altera tabelas é o Flyway; o Hibernate só confere se as entidades batem com o banco.
       ddl-auto: validate
+    properties:
+      # Horários enviados e lidos pelo JDBC sempre em UTC (análise 002, D23), nos dois bancos: o
+      # EntityManagerFactoryBuilder aplica spring.jpa.* ao autenticador E às Empresas.
+      hibernate.jdbc.time_zone: UTC
+
+  jackson:
+    deserialization:
+      # Um número com decimais num campo inteiro (ex.: "toleranceMinutes": 15.5) vira 400, em vez de
+      # o Jackson cortar a parte decimal sem avisar (o padrão dele): falhar em vez de arredondar,
+      # como no dinheiro (ADR 0009). Visto na T3.2 do plano 002.
+      accept-float-as-int: false
 
   data:
     web:

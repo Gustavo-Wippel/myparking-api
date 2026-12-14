@@ -1,0 +1,15 @@
+-- A segunda camada da RN-07 (ADR 0010; plano 002, T4.3): uma placa só tem UMA Estadia em aberto por
+-- Unidade, garantido pelo próprio banco.
+--
+-- Por que o banco, se o service já consulta antes? O experimento da T4.2 mostrou: em 38 de 50 pares
+-- de Check-ins simultâneos, as duas requisições passaram pela consulta antes de qualquer uma gravar,
+-- e a placa ficou com duas Estadias abertas. A consulta não trava nada: não existe linha para travar.
+-- O índice sim: o segundo INSERT espera o primeiro terminar e, se ele confirmou, falha com o erro
+-- 23505 (unique_violation), que o service traduz para o mesmo 409 STAY_ALREADY_OPEN.
+--
+-- PARCIAL (WHERE check_out_at IS NULL): só as Estadias em aberto entram no índice. Depois do
+-- Checkout, a linha sai dele, e a mesma placa pode fazer um novo Check-in na mesma Unidade.
+--
+-- Se o banco já tiver duplicadas, o CREATE falha ("could not create unique index"), o Flyway desfaz
+-- a migration e a Empresa fica indisponível até as duplicadas serem resolvidas (ADR 0006).
+CREATE UNIQUE INDEX ux_stay_open_plate ON stay (unit_id, license_plate) WHERE check_out_at IS NULL;

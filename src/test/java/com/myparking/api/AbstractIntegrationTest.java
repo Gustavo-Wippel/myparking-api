@@ -1,0 +1,179 @@
+package com.myparking.api;
+
+import com.myparking.api.platform.TenantConnectionView;
+import com.myparking.api.tenancy.TenantContext;
+import com.myparking.api.tenancy.TenantRegistry;
+import com.myparking.api.tenancy.crypto.CredentialCipher;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.RestClient;
+import org.testcontainers.lifecycle.Startables;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
+
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.HexFormat;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Base dos testes de integração (os {@code *IT}, que rodam no {@code ./mvnw verify}), com
+ * infraestrutura de verdade:
+ *
+ * <ul>
+ *   <li>dois Postgres 17 descartáveis (Testcontainers), um para o autenticador e um para as
+ *       Empresas, inicializados pelos MESMOS scripts da pasta {@code docker/};</li>
+ *   <li>a API inteira numa porta aleatória, no perfil {@code test}: segredos fictícios gerados a
+ *       cada execução, nada do .env local.</li>
+ * </ul>
+ *
+ * <p><b>Containers e contexto compartilhados (padrão "singleton containers", T1.1 do plano 002).</b>
+ * Os containers são {@code static} desta classe: sobem uma vez por execução, e todas as classes
+ * filhas usam os mesmos. Como todas também têm a MESMA configuração (as anotações estão aqui, e
+ * nenhuma filha acrescenta outra), o Spring reaproveita um único contexto da aplicação entre elas,
+ * em vez de subir a API de novo para cada classe. Por isso: <b>uma classe filha não deve acrescentar
+ * {@code @Import}, {@code properties} nem {@code @MockitoBean}</b>, senão ganha um contexto próprio.
+ * Como o banco também é compartilhado, cada classe usa as próprias Empresas (slugs diferentes).
+ *
+ * <p><b>Uma thread só no Tomcat</b> ({@code threads.max=1}): toda requisição roda na MESMA thread,
+ * reaproveitada. É o pior caso para um {@code ThreadLocal} esquecido (a prova do
+ * {@link TenantIsolationIT}) e não atrapalha os outros testes, que fazem uma requisição por vez.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"server.tomcat.threads.max=1", "server.tomcat.threads.min-spare=1"})
+@ActiveProfiles("test")
+@Import(AbstractIntegrationTest.TenantContextProbe.class)
+abstract class AbstractIntegrationTest {
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String AUTH_APP_PASSWORD = randomSecret();
+    private static final String PROVISIONER_PASSWORD = randomSecret();
+    static final String PLATFORM_KEY = randomSecret();
+    private static final String CREDENTIALS_KEY = Base64.getEncoder().encodeToString(randomBytes(32));
+
+    static final PostgreSQLContainer AUTH = new PostgreSQLContainer("postgres:17")
+            .withDatabaseName("autenticador")
+            .withUsername("auth_admin")
+            .withPassword(randomSecret())
+            .withEnv("AUTH_DB_PASSWORD", AUTH_APP_PASSWORD)
+            .withCopyFileToContainer(MountableFile.forHostPath("docker/postgres-auth/init/01-create-auth-app-user.sh"),
+                    "/docker-entrypoint-initdb.d/01-create-auth-app-user.sh");
+
+    static final PostgreSQLContainer TENANTS = new PostgreSQLContainer("postgres:17")
+            .withDatabaseName("postgres")
+            .withUsername("tenants_admin")
+            .withPassword(randomSecret())
+            .withEnv("PROVISIONER_DB_PASSWORD", PROVISIONER_PASSWORD)
+            .withCopyFileToContainer(MountableFile.forHostPath("docker/postgres-tenants/init/01-create-provisioner.sh"),
+                    "/docker-entrypoint-initdb.d/01-create-provisioner.sh");
+
+    /*
+     * Sobem aqui, em paralelo, antes de qualquer coisa: com PER_CLASS, o Spring monta o contexto ao
+     * criar a instância do teste, antes do ciclo do @Container. Quem os remove no fim é o Ryuk, um
+     * container auxiliar do Testcontainers que apaga tudo quando a JVM do teste termina.
+     */
+    static {
+        Startables.deepStart(AUTH, TENANTS).join();
+    }
+
+    /** Liga a API aos containers: roda depois que eles sobem e antes do contexto do Spring. */
+    @DynamicPropertySource
+    static void connectToContainers(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", AUTH::getJdbcUrl);
+        registry.add("spring.datasource.password", () -> AUTH_APP_PASSWORD); // login: parking_auth_app
+        registry.add("myparking.provisioning.host", TENANTS::getHost);
+        registry.add("myparking.provisioning.port", () -> TENANTS.getMappedPort(5432));
+        registry.add("myparking.provisioning.password", () -> PROVISIONER_PASSWORD);
+        registry.add("myparking.crypto.tenant-credentials-key", () -> CREDENTIALS_KEY);
+        registry.add("myparking.platform.key", () -> PLATFORM_KEY);
+    }
+
+    /**
+     * Uma rota SÓ DOS TESTES, em {@code /platform} (o TenantFilter não roda nela): devolve a thread e
+     * o que estiver no TenantContext. Usada pelo {@link TenantIsolationIT}; fica aqui para todas as
+     * classes terem a mesma configuração (e o mesmo contexto).
+     */
+    @RestController
+    static class TenantContextProbe {
+        @GetMapping("/platform/test/tenant-context")
+        String current() {
+            return Thread.currentThread().getName() + "|" + TenantContext.current().orElse("nenhuma");
+        }
+    }
+
+    record Reply(int status, String body) {
+    }
+
+    @Value("${local.server.port}")
+    private int port;
+
+    private RestClient client;
+
+    @Autowired
+    private TenantRegistry registry;
+
+    @Autowired
+    private CredentialCipher cipher;
+
+    /**
+     * Uma conexão JDBC direta ao banco da Empresa, com o login dela, sem a API no caminho: para conferir
+     * o que ficou gravado e o que as próprias restrições do banco recusam.
+     */
+    Connection tenantDatabase(String slug) throws SQLException {
+        TenantConnectionView tenant = registry.findConnection(slug).orElseThrow();
+        return DriverManager.getConnection(tenant.jdbcUrl(), tenant.dbUsername(),
+                cipher.decrypt(tenant.dbPasswordEncrypted(), tenant.slug()));
+    }
+
+    /** Cria uma Empresa pelo fluxo real (banco, login, migrations, senha cifrada) e confere que ficou ACTIVE. */
+    void createTenant(String name, String slug, String cnpj) {
+        Reply created = call(HttpMethod.POST, "/platform/tenants", null,
+                "{\"name\":\"%s\",\"slug\":\"%s\",\"cnpj\":\"%s\"}".formatted(name, slug, cnpj));
+        assertThat(created.status()).as("cadastro de %s", slug).isEqualTo(201);
+        assertThat(created.body()).contains("\"status\":\"ACTIVE\"");
+    }
+
+    /** Uma requisição HTTP de verdade à API; a chave da plataforma vai sozinha nas rotas /platform. */
+    Reply call(HttpMethod method, String path, String tenant, String json) {
+        if (client == null) {
+            client = RestClient.builder().baseUrl("http://localhost:" + port).build();
+        }
+        RestClient.RequestBodySpec request = client.method(method).uri(path).headers(headers -> {
+            if (path.startsWith("/platform")) {
+                headers.set("X-Platform-Key", PLATFORM_KEY);
+            }
+            if (tenant != null) {
+                headers.set("X-Tenant-ID", tenant);
+            }
+        });
+        if (json != null) {
+            request.contentType(MediaType.APPLICATION_JSON).body(json);
+        }
+        return request.exchange((req, res) -> new Reply(res.getStatusCode().value(),
+                new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
+    private static String randomSecret() {
+        return HexFormat.of().formatHex(randomBytes(24)); // 48 caracteres, fictício
+    }
+
+    private static byte[] randomBytes(int length) {
+        byte[] bytes = new byte[length];
+        RANDOM.nextBytes(bytes);
+        return bytes;
+    }
+}

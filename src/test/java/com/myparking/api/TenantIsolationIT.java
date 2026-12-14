@@ -1,35 +1,18 @@
 package com.myparking.api;
 
 import com.myparking.api.platform.TenantConnectionView;
-import com.myparking.api.tenancy.TenantContext;
 import com.myparking.api.tenancy.TenantRegistry;
 import com.myparking.api.tenancy.crypto.CredentialCipher;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.MediaType;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestClient;
-import org.testcontainers.lifecycle.Startables;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.MountableFile;
 
-import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -37,91 +20,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * A prova de isolamento entre Empresas (T6.1, RN-05, RN-08), com infraestrutura de verdade:
+ * A prova de isolamento entre Empresas (plano 001 T6.1, RN-05, RN-08; o domínio do estacionamento na
+ * T5.1 do plano 002): duas Empresas criadas pelo {@code POST /platform/tenants} real (banco, login,
+ * migrations e senha cifrada, como em produção), sobre a infraestrutura de {@link AbstractIntegrationTest}.
  *
- * <ul>
- *   <li>dois Postgres 17 descartáveis (Testcontainers), um para o autenticador e um para as
- *       Empresas, inicializados pelos MESMOS scripts da pasta {@code docker/} (decisão 1a);</li>
- *   <li>a API inteira numa porta aleatória, no perfil {@code test} (decisão 2a): segredos fictícios
- *       gerados a cada execução, nada do .env local;</li>
- *   <li>duas Empresas criadas pelo {@code POST /platform/tenants} real: banco, login, migrations e
- *       senha cifrada, como em produção.</li>
- * </ul>
- *
- * <p><b>Uma thread só no Tomcat</b> ({@code threads.max=1}): toda requisição roda na MESMA thread,
- * reaproveitada. É o pior caso para um {@code ThreadLocal} esquecido, e torna o vazamento
- * determinístico: se o {@code TenantContext} não for limpo, a requisição seguinte o herda.
- *
- * <p>Termina em {@code IT}: roda no {@code ./mvnw verify} (Failsafe), não no {@code ./mvnw test}.
+ * <p>Com o Tomcat de uma thread só (configurado na base), toda requisição roda na MESMA thread: se o
+ * {@code TenantContext} não for limpo, a requisição seguinte o herda, e o teste 2 falha.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"server.tomcat.threads.max=1", "server.tomcat.threads.min-spare=1"})
-@ActiveProfiles("test")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@Import(TenantIsolationIT.TenantContextProbe.class)
-class TenantIsolationIT {
-
-    private static final SecureRandom RANDOM = new SecureRandom();
-    private static final String AUTH_APP_PASSWORD = randomSecret();
-    private static final String PROVISIONER_PASSWORD = randomSecret();
-    private static final String PLATFORM_KEY = randomSecret();
-    private static final String CREDENTIALS_KEY = Base64.getEncoder().encodeToString(randomBytes(32));
-
-    static final PostgreSQLContainer AUTH = new PostgreSQLContainer("postgres:17")
-            .withDatabaseName("autenticador")
-            .withUsername("auth_admin")
-            .withPassword(randomSecret())
-            .withEnv("AUTH_DB_PASSWORD", AUTH_APP_PASSWORD)
-            .withCopyFileToContainer(MountableFile.forHostPath("docker/postgres-auth/init/01-create-auth-app-user.sh"),
-                    "/docker-entrypoint-initdb.d/01-create-auth-app-user.sh");
-
-    static final PostgreSQLContainer TENANTS = new PostgreSQLContainer("postgres:17")
-            .withDatabaseName("postgres")
-            .withUsername("tenants_admin")
-            .withPassword(randomSecret())
-            .withEnv("PROVISIONER_DB_PASSWORD", PROVISIONER_PASSWORD)
-            .withCopyFileToContainer(MountableFile.forHostPath("docker/postgres-tenants/init/01-create-provisioner.sh"),
-                    "/docker-entrypoint-initdb.d/01-create-provisioner.sh");
-
-    /*
-     * Sobem aqui, em paralelo, antes de qualquer coisa: com PER_CLASS, o Spring monta o contexto ao
-     * criar a instância do teste, antes do ciclo do @Container. Quem os remove no fim é o Ryuk, um
-     * container auxiliar do Testcontainers que apaga tudo quando a JVM do teste termina.
-     */
-    static {
-        Startables.deepStart(AUTH, TENANTS).join();
-    }
-
-    /** Liga a API aos containers: roda depois que eles sobem e antes do contexto do Spring. */
-    @DynamicPropertySource
-    static void connectToContainers(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", AUTH::getJdbcUrl);
-        registry.add("spring.datasource.password", () -> AUTH_APP_PASSWORD); // login: parking_auth_app
-        registry.add("myparking.provisioning.host", TENANTS::getHost);
-        registry.add("myparking.provisioning.port", () -> TENANTS.getMappedPort(5432));
-        registry.add("myparking.provisioning.password", () -> PROVISIONER_PASSWORD);
-        registry.add("myparking.crypto.tenant-credentials-key", () -> CREDENTIALS_KEY);
-        registry.add("myparking.platform.key", () -> PLATFORM_KEY);
-    }
-
-    /**
-     * Uma rota SÓ DO TESTE, em {@code /platform} (o TenantFilter não roda nela): devolve a thread e o
-     * que estiver no TenantContext. Sem a limpeza no {@code finally} do filtro, ela veria a Empresa
-     * da requisição anterior.
-     */
-    @RestController
-    static class TenantContextProbe {
-        @GetMapping("/platform/test/tenant-context")
-        String current() {
-            return Thread.currentThread().getName() + "|" + TenantContext.current().orElse("nenhuma");
-        }
-    }
-
-    private record Reply(int status, String body) {
-    }
-
-    @Value("${local.server.port}")
-    private int port;
+class TenantIsolationIT extends AbstractIntegrationTest {
 
     @Autowired
     private TenantRegistry registry;
@@ -129,18 +36,31 @@ class TenantIsolationIT {
     @Autowired
     private CredentialCipher cipher;
 
-    private RestClient client;
+    private static final String RATES =
+            "{\"toleranceMinutes\":15,\"firstHourPrice\":10.00,\"fractionMinutes\":15,\"fractionPrice\":3.00,\"dailyCap\":50.00}";
+
+    /** A primeira Unidade e a primeira Estadia de cada Empresa: o mesmo id nos dois bancos (D29). */
+    private long unitId;
+    private long stayId;
+    /** Uma Unidade que só a iso-a tem: na iso-b, esse id não existe. */
+    private long onlyInA;
 
     @BeforeAll
     void createTwoTenantsThroughTheRealFlow() {
-        client = RestClient.builder().baseUrl("http://localhost:" + port).build();
-        for (String[] tenant : new String[][]{{"Isolamento A", "iso-a", "11222333000181"},
-                                              {"Isolamento B", "iso-b", "11222333009138"}}) {
-            Reply created = call(HttpMethod.POST, "/platform/tenants", null,
-                    "{\"name\":\"%s\",\"slug\":\"%s\",\"cnpj\":\"%s\"}".formatted((Object[]) tenant));
-            assertThat(created.status()).as("cadastro de %s", tenant[1]).isEqualTo(201);
-            assertThat(created.body()).contains("\"status\":\"ACTIVE\"");
-        }
+        createTenant("Isolamento A", "iso-a", "11222333000181");
+        createTenant("Isolamento B", "iso-b", "11222333009138");
+
+        long centro = createUnitWithTable("iso-a", "Centro");
+        long norte = createUnitWithTable("iso-b", "Norte");
+        long stayOfA = checkIn("iso-a", centro, "ISO1A11");
+        long stayOfB = checkIn("iso-b", norte, "ISO1B22");
+        onlyInA = idOf(call(HttpMethod.POST, "/units", "iso-a", unit("Só da A", "Rua A, 1")), 201);
+
+        // A premissa da classe: sem ids repetidos, os testes abaixo não provariam nada.
+        assertThat(norte).as("a Unidade de cada Empresa tem o mesmo id").isEqualTo(centro);
+        assertThat(stayOfB).as("a Estadia de cada Empresa tem o mesmo id").isEqualTo(stayOfA);
+        unitId = centro;
+        stayId = stayOfA;
     }
 
     @Test
@@ -201,20 +121,135 @@ class TenantIsolationIT {
         }
     }
 
-    private Reply call(HttpMethod method, String path, String tenant, String json) {
-        RestClient.RequestBodySpec request = client.method(method).uri(path).headers(headers -> {
-            if (path.startsWith("/platform")) {
-                headers.set("X-Platform-Key", PLATFORM_KEY);
+    /*
+     * O domínio do estacionamento (plano 002 T5.1). Os cenários seguem a estratégia de Dimoski,
+     * Koteska e Mishev (CEUR-WS, vol. 4077, 2025) para isolamento nas operações de CRUD: ler o próprio
+     * registro, listar só os próprios, criar na Empresa certa, alterar o registro certo. Como os bancos
+     * são separados, os ids se repetem, e é isso que dá força ao teste: o mesmo id pede o registro de
+     * Empresas diferentes, e só o roteamento decide qual deles volta.
+     */
+
+    @Test
+    void theSameUnitIdReadsTheUnitOfEachTenant() {
+        Reply ofA = call(HttpMethod.GET, "/units/" + unitId, "iso-a", null);
+        Reply ofB = call(HttpMethod.GET, "/units/" + unitId, "iso-b", null);
+
+        assertThat(ofA.status()).isEqualTo(200);
+        assertThat(ofA.body()).contains("\"name\":\"Centro\"");
+        assertThat(ofB.status()).isEqualTo(200);
+        assertThat(ofB.body()).contains("\"name\":\"Norte\"");
+    }
+
+    @Test
+    void eachTenantListsOnlyItsOwnUnits() {
+        String ofB = call(HttpMethod.GET, "/units", "iso-b", null).body();
+
+        assertThat(ofB).contains("\"name\":\"Norte\"").doesNotContain("Centro", "Só da A");
+    }
+
+    /**
+     * Um id que só existe na outra Empresa recebe a MESMA resposta de um id que não existe em lugar
+     * nenhum (OWASP, BOLA): a resposta não pode nem confirmar que o id existe em outro lugar.
+     */
+    @Test
+    void anIdThatOnlyExistsInTheOtherTenantIsIndistinguishableFromAMissingOne() {
+        Reply ofOtherTenant = call(HttpMethod.GET, "/units/" + onlyInA, "iso-b", null);
+        Reply missing = call(HttpMethod.GET, "/units/999999", "iso-b", null);
+
+        assertThat(ofOtherTenant.status()).isEqualTo(404);
+        assertThat(withoutRequestAndPath(ofOtherTenant.body())).isEqualTo(withoutRequestAndPath(missing.body()));
+    }
+
+    /**
+     * Editar a Unidade da iso-a não toca na Unidade de mesmo id da iso-b. Só o endereço muda (o nome
+     * fica "Centro"), para não atrapalhar o teste de leitura, que pode rodar antes ou depois deste.
+     */
+    @Test
+    void editingAUnitDoesNotTouchTheSameIdInTheOtherTenant() {
+        String before = call(HttpMethod.GET, "/units/" + unitId, "iso-b", null).body();
+
+        Reply edited = call(HttpMethod.PUT, "/units/" + unitId, "iso-a", unit("Centro", "Rua Nova, 200"));
+
+        assertThat(edited.status()).isEqualTo(200);
+        assertThat(edited.body()).contains("\"address\":\"Rua Nova, 200\"");
+        assertThat(call(HttpMethod.GET, "/units/" + unitId, "iso-b", null).body()).isEqualTo(before);
+    }
+
+    /** Criar: o Check-in grava no banco da Empresa da requisição, conferido no próprio banco. */
+    @Test
+    void aCheckInIsSavedInTheTenantOfTheRequestOnly() throws Exception {
+        long stay = checkIn("iso-a", unitId, "ISO2A33");
+
+        assertThat(call(HttpMethod.GET, "/units/" + unitId + "/stays", "iso-a", null).body())
+                .contains("{\"id\":" + stay + ",");
+        assertThat(call(HttpMethod.GET, "/units/" + unitId + "/stays", "iso-b", null).body())
+                .doesNotContain("ISO2A33");
+        assertThat(staysWithPlate("iso-a", "ISO2A33")).isEqualTo(1);
+        assertThat(staysWithPlate("iso-b", "ISO2A33")).isZero();
+    }
+
+    /**
+     * Restrições únicas valem dentro da Empresa (o segundo grupo de cenários do artigo): a mesma placa
+     * pode estar em aberto numa Unidade de cada Empresa, sem {@code 409 STAY_ALREADY_OPEN}.
+     */
+    @Test
+    void theSamePlateCanBeOpenInBothTenants() {
+        Reply inA = call(HttpMethod.POST, "/units/" + unitId + "/stays", "iso-a", stay("ISO3C44"));
+        Reply inB = call(HttpMethod.POST, "/units/" + unitId + "/stays", "iso-b", stay("ISO3C44"));
+
+        assertThat(inA.status()).isEqualTo(201);
+        assertThat(inB.status()).as(inB.body()).isEqualTo(201);
+    }
+
+    /** Alterar o estado: o Checkout da Estadia da iso-a não encerra a Estadia de mesmo id da iso-b. */
+    @Test
+    void aCheckOutDoesNotCloseTheStayWithTheSameIdInTheOtherTenant() {
+        Reply closed = call(HttpMethod.POST, "/stays/" + stayId + "/checkout", "iso-a", null);
+        Reply ofB = call(HttpMethod.GET, "/stays/" + stayId, "iso-b", null);
+
+        assertThat(closed.status()).isEqualTo(200);
+        assertThat(closed.body()).contains("\"licensePlate\":\"ISO1A11\"").doesNotContain("\"amount\":null");
+        assertThat(ofB.body()).contains("\"licensePlate\":\"ISO1B22\"", "\"checkOutAt\":null", "\"amount\":null");
+    }
+
+    private long createUnitWithTable(String tenant, String name) {
+        long id = idOf(call(HttpMethod.POST, "/units", tenant, unit(name, "Rua XV, 100")), 201);
+        idOf(call(HttpMethod.PUT, "/units/" + id + "/price-table", tenant,
+                "{\"car\":" + RATES + ",\"motorcycle\":" + RATES + "}"), 200);
+        return id;
+    }
+
+    private long checkIn(String tenant, long unit, String plate) {
+        return idOf(call(HttpMethod.POST, "/units/" + unit + "/stays", tenant, stay(plate)), 201);
+    }
+
+    private int staysWithPlate(String tenant, String plate) throws Exception {
+        try (Connection db = tenantDatabase(tenant);
+             PreparedStatement query = db.prepareStatement("select count(*) from stay where license_plate = ?")) {
+            query.setString(1, plate);
+            try (ResultSet result = query.executeQuery()) {
+                result.next();
+                return result.getInt(1);
             }
-            if (tenant != null) {
-                headers.set("X-Tenant-ID", tenant);
-            }
-        });
-        if (json != null) {
-            request.contentType(MediaType.APPLICATION_JSON).body(json);
         }
-        return request.exchange((req, res) -> new Reply(res.getStatusCode().value(),
-                new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
+    private static String unit(String name, String address) {
+        return "{\"name\":\"%s\",\"address\":\"%s\",\"city\":\"Joinville\",\"state\":\"SC\"}".formatted(name, address);
+    }
+
+    private static String stay(String plate) {
+        return "{\"licensePlate\":\"%s\",\"brand\":\"Fiat\",\"model\":\"Argo\"}".formatted(plate);
+    }
+
+    /** O corpo de erro sem o que muda a cada requisição: o {@code requestId} e o caminho pedido. */
+    private static String withoutRequestAndPath(String body) {
+        return body.replaceAll("\"(requestId|instance)\":\"[^\"]*\",?", "");
+    }
+
+    private static long idOf(Reply reply, int status) {
+        assertThat(reply.status()).as(reply.body()).isEqualTo(status);
+        return Long.parseLong(firstMatch(reply.body(), "^\\{\"id\":(\\d+),"));
     }
 
     private static String threadOf(String probe) {
@@ -225,15 +260,5 @@ class TenantIsolationIT {
         Matcher matcher = Pattern.compile(regex).matcher(text);
         assertThat(matcher.find()).as("procurando %s", regex).isTrue();
         return matcher.group(1);
-    }
-
-    private static String randomSecret() {
-        return HexFormat.of().formatHex(randomBytes(24)); // 48 caracteres, fictício
-    }
-
-    private static byte[] randomBytes(int length) {
-        byte[] bytes = new byte[length];
-        RANDOM.nextBytes(bytes);
-        return bytes;
     }
 }

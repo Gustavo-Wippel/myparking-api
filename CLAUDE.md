@@ -46,5 +46,5 @@ Atenção: `npx skills update` sobrescreve as adaptações locais (`wait-what`, 
 - Multi-tenant com **banco por tenant**, em dois servidores:
   - `postgres-auth` (porta 5432): banco `autenticador` (usuários e cadastro de tenants com os dados de conexão de cada um).
   - `postgres-tenants` (porta 5433): um banco por cliente (`tenant_*`).
-- Pacotes organizados por feature (`parking`, `vehicle`, `brand`, `auth`, `tenancy`, `shared`).
-- Marcas e modelos de veículos vêm de dados próprios (`cars.json` ou banco), sem API externa.
+- Pacotes organizados por feature: `platform` (cadastro de Empresas, no autenticador), `tenancy` (roteamento e provisionamento por Empresa), `tenant` (o que vive no banco de cada Empresa: `unit`, `pricing`, `stay`), `vehicle` (Catálogo de veículos) e `shared`.
+- Marcas e modelos de veículos vêm de dados próprios (`src/main/resources/vehicle-catalog.json`, carregado em memória), sem API externa.

@@ -62,3 +62,50 @@ _No código_: `CONSULTANT`
 Pessoa que paga pelo uso do estacionamento. Não tem login no sistema.
 _Evitar_: motorista, usuário, consumidor
 _No código_: `Customer`
+
+## Estacionamento
+
+**Avulso**:
+**Cliente** que estaciona e paga pelo tempo que ficou, sem cadastro: basta a placa do veículo.
+_Evitar_: rotativo, horista, cliente eventual
+
+**Mensalista**:
+**Cliente** cadastrado que paga um valor fixo por mês para estacionar, sem cobrança por tempo.
+_Evitar_: assinante, cliente fixo
+
+**Catálogo de veículos**:
+A lista de marcas e modelos aceitos no **Check-in**, igual para todas as **Empresas**. Cada modelo é carro ou moto, e cada marca tem um modelo "Outro" para cada tipo que fabrica, para o que não estiver na lista.
+_Evitar_: tabela FIPE, cadastro de veículos
+
+**Check-in**:
+O registro da entrada de um veículo numa **Unidade**, que abre uma **Estadia**.
+_Evitar_: entrada, abertura de ticket
+
+**Checkout**:
+O registro da saída de um veículo de uma **Unidade**, que fecha a **Estadia** com o valor cobrado.
+_Evitar_: saída, baixa, fechamento de ticket
+
+**Estadia**:
+O período em que um veículo fica numa **Unidade**, do **Check-in** ao **Checkout**. Enquanto não há **Checkout**, a **Estadia** está em aberto.
+_Evitar_: sessão, permanência, ticket, pátio (para os veículos que estão lá dentro)
+_No código_: `Stay`
+
+**Tabela de preços**:
+Os valores que uma **Unidade** cobra de um **Avulso**: primeira hora, **Fração**, **Tolerância** e **Teto diário**, para carro e para moto.
+_Evitar_: tarifa, preçário, tabela de valores
+_No código_: `PriceRates` guarda os valores de um tipo de veículo (carro ou moto)
+
+**Tolerância**:
+O tempo inicial de uma **Estadia** sem cobrança (ex.: 15 minutos).
+_Evitar_: carência, período grátis
+_No código_: `toleranceMinutes`
+
+**Fração**:
+Cada intervalo de tempo cobrado depois da primeira hora (ex.: 15 minutos); uma **Fração** começada é cobrada inteira.
+_Evitar_: período adicional, bloco
+_No código_: `fractionMinutes` e `fractionPrice`
+
+**Teto diário**:
+O valor máximo cobrado a cada 24 horas de **Estadia**, contadas a partir do **Check-in**.
+_Evitar_: diária máxima, limite
+_No código_: `dailyCap`
