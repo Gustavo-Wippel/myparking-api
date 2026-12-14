@@ -2,7 +2,7 @@
 
 - **Análise:** [003](../analises/003-autenticacao.md)
 - **ADRs:** [0011](../decisoes/0011-jwt-com-sessao-no-banco.md), [0012](../decisoes/0012-jwt-em-cookie-httponly.md), [0013](../decisoes/0013-autenticador-so-autentica.md), [0014](../decisoes/0014-admin-com-acesso-a-todas-as-empresas.md), [0015](../decisoes/0015-nao-revelar-se-um-email-existe.md), [0016](../decisoes/0016-senhas-argon2id-e-regras.md); continuam valendo [0002](../decisoes/0002-roteamento-sem-fallback.md) (sem banco padrão), [0004](../decisoes/0004-menor-privilegio-nos-bancos.md) (menor privilégio) e [0005](../decisoes/0005-respostas-de-erro-de-empresa.md) (`ProblemDetail`)
-- **Status:** implementado, aguardando a revisão do Gustavo (as decisões novas estão no Registro de implementação)
+- **Status:** implementado e revisado pelo Gustavo em 2026-12-14 (as decisões novas estão no Registro de implementação)
 
 > Convenção: cada tarefa inclui os próprios logs, o próprio tratamento de erros (`ProblemDetail`) e os próprios testes; nada disso fica para o fim. Nenhum log grava senha, JWT, token de **Convite** ou de redefinição, nem o e-mail de uma tentativa com e-mail inexistente (análise 003, seção 5).
 >
@@ -669,7 +669,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - **A mutação do aceite, feita e desfeita à mão:**
       - Tirar o `@PreAuthorize` da classe `UnitController` fez falhar 4 casos: Operador e Consultor criando e editando Unidade.
       - Tirar o da classe `PlatformTenantController` fez falhar a checagem de anotação. A matriz não percebe, porque a regra por URL ainda recusa: é a defesa em profundidade aparecendo no teste.
-  - **Para estudar:** o `@PreAuthorize` roda quando o método do controller é chamado, depois do Spring MVC ler e validar o corpo (`@Valid`). Um Operador que manda um corpo inválido para `POST /units` recebe `400`, e não `403`. Revela só as regras de validação, a quem já tem Sessão na Empresa. Não mudei nada: fechar isso exigiria a regra por URL no `SecurityConfig`, longe do código. Fica para a sua revisão.
+  - **Para estudar:** o `@PreAuthorize` roda quando o método do controller é chamado, depois do Spring MVC ler e validar o corpo (`@Valid`). Um Operador que manda um corpo inválido para `POST /units` recebe `400`, e não `403`. Revela só as regras de validação, a quem já tem Sessão na Empresa. Não mudei nada: fechar isso exigiria a regra por URL no `SecurityConfig`, longe do código. **Revisão do Gustavo (2026-12-14):** fica como está, risco aceito. As opções eram um interceptor que confere o `@PreAuthorize` antes de ler a requisição, a regra por URL ou o `@Validated`.
   - **Para a T5.4:** a matriz vai precisar atribuir a Unidade da matriz ao Operador, que passa a enxergar só as Unidades dele.
   - **Verificação:** 304 testes unitários e 249 de integração verdes (o `AuthorizationMatrixIT` tem 122).
 
@@ -788,3 +788,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - a marca de Consultor no Vínculo (T5.1), que talvez peça um adendo à ADR 0013;
     - o último acesso (T6.2);
     - o 400 antes do 403 do `@PreAuthorize` (T5.3).
+
+- **2026-12-14, revisão do Gustavo:**
+  - As decisões novas do registro estão aprovadas.
+  - O 400 antes do 403 do `@PreAuthorize` (T5.3) fica como está, como risco aceito. Quem vê a mensagem de validação já tem Sessão na Empresa, e o que ela revela são só as regras de validação da rota.
