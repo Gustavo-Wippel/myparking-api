@@ -149,6 +149,23 @@ abstract class AbstractIntegrationTest {
                 cipher.decrypt(tenant.dbPasswordEncrypted(), tenant.slug()));
     }
 
+    /**
+     * Faz login e devolve o cookie da Sessão pronto para o header {@code Cookie}
+     * ({@code __Host-session=<jwt>}). Falha o teste se o login não der 200.
+     */
+    String loginCookie(String email, String password) {
+        Reply reply = call(HttpMethod.POST, "/auth/login", null,
+                "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password));
+        assertThat(reply.status()).as("login de %s", email).isEqualTo(200);
+        String setCookie = reply.headers().getFirst(HttpHeaders.SET_COOKIE);
+        return setCookie.substring(0, setCookie.indexOf(';'));
+    }
+
+    /** O header {@code Cookie} com a Sessão, para o {@link #call(HttpMethod, String, String, String, Consumer)}. */
+    static Consumer<HttpHeaders> withCookie(String cookie) {
+        return headers -> headers.add(HttpHeaders.COOKIE, cookie);
+    }
+
     /** Uma conexão JDBC direta ao autenticador, com o login da API (parking_auth_app). */
     static Connection authDatabase() throws SQLException {
         return DriverManager.getConnection(AUTH.getJdbcUrl(), "parking_auth_app", AUTH_APP_PASSWORD);

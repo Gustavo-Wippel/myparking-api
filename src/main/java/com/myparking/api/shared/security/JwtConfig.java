@@ -27,9 +27,9 @@ import java.util.List;
  * configurado: um token com {@code "alg":"none"} ou {@code "alg":"RS256"} é recusado antes de qualquer
  * conta (RFC 8725, 3.1: a biblioteca não pode deixar o próprio token escolher o algoritmo).
  *
- * <p><b>O que se confere</b>, além da assinatura: {@code exp} e {@code nbf} (com a tolerância padrão de
- * 60 s do Spring para relógios diferentes), {@code iss} e {@code aud}. O {@code aud} não é conferido
- * pelo Spring por padrão; aqui é. Se a Sessão do token ainda vale entra na T2.2.
+ * <p><b>O que se confere</b>, em ordem: a assinatura; {@code exp} e {@code nbf} (com a tolerância padrão
+ * de 60 s do Spring para relógios diferentes); {@code iss}; {@code aud} (o Spring não confere por padrão;
+ * aqui confere); e, por último, se a Sessão do {@code sid} ainda vale ({@link ActiveSessionValidator}).
  */
 @Configuration
 @EnableConfigurationProperties(JwtProperties.class)
@@ -41,17 +41,18 @@ class JwtConfig {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(JwtProperties properties) {
+    JwtDecoder jwtDecoder(JwtProperties properties, SessionChecker sessions) {
         SecretKey key = properties.secretKey();
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
-        decoder.setJwtValidator(validator(properties));
+        decoder.setJwtValidator(validator(properties, sessions));
         return decoder;
     }
 
-    static OAuth2TokenValidator<Jwt> validator(JwtProperties properties) {
+    static OAuth2TokenValidator<Jwt> validator(JwtProperties properties, SessionChecker sessions) {
         OAuth2TokenValidator<Jwt> audience = new JwtClaimValidator<List<String>>(JwtClaimNames.AUD,
                 aud -> aud != null && aud.contains(properties.audience()));
         return new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefaultWithIssuer(properties.issuer()), audience);
+                JwtValidators.createDefaultWithIssuer(properties.issuer()), audience,
+                new ActiveSessionValidator(sessions));
     }
 }

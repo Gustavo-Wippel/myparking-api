@@ -5,4 +5,4 @@ logging:
     format:
       console: ""
   pattern:
-    correlation: "[%X{requestId:-}] [%X{tenant:-}] "
+    correlation: "[%X{requestId:-}] [%X{tenant:-}] [%X{user:-}] "

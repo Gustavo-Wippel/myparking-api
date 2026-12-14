@@ -19,7 +19,7 @@ class JwtIssuerTest {
             Base64.getEncoder().encodeToString(new byte[32]), "myparking", "myparking-api");
     private final JwtConfig config = new JwtConfig();
     private final JwtIssuer issuer = new JwtIssuer(config.jwtEncoder(properties), properties);
-    private final JwtDecoder decoder = config.jwtDecoder(properties);
+    private final JwtDecoder decoder = config.jwtDecoder(properties, (session, user) -> true);
 
     @Test
     void theTokenCarriesTheSessionAndNothingElse() {

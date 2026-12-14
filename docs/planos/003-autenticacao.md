@@ -76,7 +76,7 @@ Ao fim desta fase: o **Admin** entra com e-mail e senha e administra as **Empres
   - **Aceite:** o login certo cria uma linha em `user_session` e devolve o cookie; o token decodificado (por exemplo, no jwt.io) mostra as *claims* e nenhum dado sensível; senha errada e e-mail inexistente dão a mesma resposta. (RF-01, RN-03, RN-07, ADR 0011)
   - **Verificar:** `curl -i -c cookies.txt -X POST localhost:8080/auth/login -H 'Content-Type: application/json' -d '{"email":"...","password":"..."}'`
 
-- [ ] **T2.2: Validação do token e da Sessão; logout e "quem sou eu"**
+- [x] **T2.2: Validação do token e da Sessão; logout e "quem sou eu"**
   - **O que:**
     - O *Resource Server* do Spring com o `NimbusJwtDecoder` de chave secreta: só HS256, `iss` e `aud` conferidos.
     - Um `BearerTokenResolver` que lê o cookie.
@@ -334,7 +334,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - 263 testes unitários e 52 de integração verdes. Os novos são o `UuidV7Test`, o `AdminBootstrapTest` e o `AdminBootstrapIT`, que testa as restrições do banco direto pelo JDBC.
     - No `dev`, a V2 rodou sobre o banco existente e o Admin nasceu com `{argon2}$argon2id$v=19$m=19456,t=2,p=1$...`.
 
-- **2026-12-14, T2.1:**
+- **2026-12-14, T2.1** (commit 405f9e4):
   - `POST /auth/login` para o Admin (Sessão "Plataforma"). O `DaoAuthenticationProvider` é criado dentro do `LoginService`, sem virar bean.
     - Conferido no código-fonte do Spring Security 7.0.7: para um e-mail inexistente, ele calcula o hash de uma senha falsa (`mitigateAgainstTimingAttack`).
     - Um `UserDetailsService` ou `AuthenticationManager` exposto como bean mudaria a configuração automática do Spring Security.
@@ -345,3 +345,21 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - O `LoginRequest` limita a senha a 256 caracteres (para ninguém mandar megabytes ao hash) e esconde os campos no `toString`. `/auth/**` entrou nas rotas sem Empresa do `TenantFilter`.
   - O helper de teste `call` passou a devolver os headers e a aceitar headers a mais (cookie e CSRF nas próximas tarefas).
   - Verificação: 268 testes unitários e 57 de integração verdes. O `LoginIT` cobre o cookie, a Sessão no banco, as claims sem dado sensível e as respostas iguais para senha errada, e-mail inexistente e Convite pendente.
+
+- **2026-12-14, T2.2:**
+  - O Resource Server do Spring confere cada requisição nesta ordem: assinatura (só HS256), `exp`/`nbf`, `iss`, `aud` e, por último, a Sessão do `sid` (`ActiveSessionValidator`, sem ir ao banco se algo antes falhar).
+    - A interface `SessionChecker` fica em `shared.security`, e o `SessionService` (em `platform.auth`) a implementa. Assim o `shared` não conhece o `platform` (inversão de dependência).
+  - O `CookieBearerTokenResolver` lê só o cookie e ignora o header `Authorization`. Nas rotas de entrada (login e redefinição de senha), ignora também o cookie: quem volta com uma Sessão vencida precisa conseguir entrar.
+  - 401 `UNAUTHENTICATED` e 403 `ACCESS_DENIED` saem no formato da API. Os handlers do Spring Security entregam a exceção ao `HandlerExceptionResolver`, o mesmo caminho do `TenantFilter`.
+    - O motivo real do 401 vai só para o log: assinatura inválida, algoritmo `none`, `aud` inválido, vencido ou Sessão encerrada.
+    - A exceção do 403 se chama `ActionNotAllowedException`, para não confundir com a `AccessDeniedException` do Spring.
+  - O id do Usuário entra no MDC (`[user]`) depois da autenticação, por um filtro dentro da cadeia do Spring Security.
+  - `GET /auth/me` e `POST /auth/logout` (204; encerra a Sessão com `LOGOUT` e apaga o cookie com `Max-Age=0`).
+  - **Confirmado na prática (P7):** um token inválido numa rota de Empresa ainda recebe `400 TENANT_REQUIRED`, porque o `TenantFilter` roda antes da cadeia do Spring Security. A correção é a T4.2.
+  - Verificação: 278 testes unitários e 69 de integração verdes. O `SessionIT` cobre:
+    - o logout, com a cópia do cookie morrendo junto;
+    - a Sessão encerrada direto no banco, recusada na requisição seguinte;
+    - os tokens `alg: none`, com outra chave, com HS512, com uma claim alterada, vencido, com outra `aud` e com um `sid` inventado;
+    - o token no header `Authorization`, que é ignorado;
+    - o login com um cookie velho;
+    - um cookie quebrado numa rota aberta.
