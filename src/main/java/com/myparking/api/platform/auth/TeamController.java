@@ -14,6 +14,7 @@ import com.myparking.api.tenant.user.TenantUser;
 import com.myparking.api.tenant.user.TenantUserService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import com.myparking.api.shared.security.Permissions;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -45,7 +46,7 @@ import java.util.stream.Collectors;
  */
 @RestController
 @RequestMapping("/users")
-@PreAuthorize("hasRole('MANAGER')")
+@PreAuthorize(Permissions.MANAGER)
 public class TeamController {
 
     private final UserRegistrationService registrations;

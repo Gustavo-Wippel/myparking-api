@@ -207,7 +207,7 @@ Ao fim desta fase: o **Gestor** administra a equipe, e cada **Perfil** só faz o
   - **Aceite:** o **Operador** revogado recebe `401` **na próxima requisição**; o promovido entra de novo com o **Perfil** novo; com uma falha simulada entre os dois bancos, nenhuma **Sessão** fica com o **Perfil** antigo; as **Estadias** do revogado continuam com o nome dele. (RF-09, RN-08, RN-09, RN-10, RN-16, RN-19)
   - **Verificar:** o teste de integração
 
-- [ ] **T5.3: A matriz de permissões em toda a API**
+- [x] **T5.3: A matriz de permissões em toda a API**
   - **O que:** `@PreAuthorize` nos controllers de **Unidades**, **Tabela de preços**, **Estadias**, **Usuários** e plataforma, conforme a RN-14 (P4), com `403 ACCESS_DENIED`. O **Admin** numa **Empresa** tem os poderes do **Gestor**.
   - **Arquivos:** `tenant/**/*Controller.java`, `platform/*Controller.java`, `shared/security/*`, testes
   - **Conceito:** autorização por papel; *method security*; o OWASP *Authorization Testing Automation*: a matriz vira dados, e os testes são gerados dela.
@@ -616,7 +616,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     O `TenantLoginIT` grava a marca de Consultor nos Vínculos que cria.
   - **Verificação:** 304 testes unitários e 121 de integração verdes. O log tem só ids, nenhum e-mail.
 
-- **2026-12-14, T5.2:**
+- **2026-12-14, T5.2** (commit 709f1ec):
   - **Rotas:**
     - `PUT /users/{id}/role` responde `200` com o Usuário como ficou;
     - `DELETE /users/{id}/membership` responde `204`.
@@ -650,3 +650,25 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
       - Na revogação: o Usuário já não entra, e repetir desliga o cadastro.
   - **Fica para a T6.1:** o aceite "as Estadias do revogado continuam com o nome dele". Hoje a Estadia ainda não grava quem fez o check-in (`check_in_by`). O que esta tarefa garante é a base disso: o cadastro nunca é apagado.
   - **Verificação:** 304 testes unitários e 127 de integração verdes. O log tem só ids. O teste ponta a ponta no `dev` fica para o fim da Fase 5, com as duas `V7` juntas.
+
+- **2026-12-14, T5.3:**
+  - **Referências:** o OWASP *Authorization Testing Automation Cheat Sheet* e a doc de *Method Security* do Spring Security 7. O OWASP recomenda formalizar a matriz num arquivo "pivot" legível por gente e por programa e gerar dele os testes: quem está listado recebe o código de sucesso, quem não está recebe `403`. A doc do Spring diz que a anotação do método substitui a da classe e mostra as meta-anotações.
+  - **Decisão nova, por princípio:** as expressões da RN-14 ficam em constantes, em `shared/security/Permissions`:
+    - `MANAGER`;
+    - `WORKS_THE_LOT` (Gestor e Operador, o check-in e o checkout);
+    - `TENANT_MEMBER` (os três Perfis da Empresa, as leituras);
+    - `PLATFORM_ADMIN`.
+    
+    Ficaram em constantes, e não em meta-anotações como `@IsManager`. Assim a rota continua com o `@PreAuthorize` conhecido, e a regra fica a um clique. As meta-anotações eram a alternativa.
+  - **Decisão nova, o mesmo "seguro por padrão" da T4.2:** cada controller tem na classe o conjunto mais restrito (`MANAGER`), e só os métodos de leitura ou de pátio ampliam. Uma rota nova sem anotação nasce só para o Gestor. O `PlatformTenantController` ganhou o `PLATFORM_ADMIN` na classe, além da regra por URL do `SecurityConfig` (defesa em profundidade).
+  - **Testes:** o `AuthorizationMatrixIT` é novo e lê `src/test/resources/authorization-matrix.json`. São 24 rotas × 5 Perfis: Gestor, Operador, Consultor, Admin numa Empresa e Admin na Plataforma.
+    - **O status de cada caso:** quem está em `allowed` recebe o status de sucesso. Todos são `2xx`, menos o reprocessamento, que dá `409`, porque uma Empresa ACTIVE não reprocessa; o `409` prova que a autorização passou. Quem não está recebe `403`. A Sessão da Plataforma numa rota de Empresa recebe `400 TENANT_REQUIRED`, porque não tem Empresa.
+    - **Duas checagens a mais:**
+      - toda rota mapeada fora de `/auth` está na matriz, então uma rota nova sem linha quebra o build;
+      - toda rota fora de `/auth` tem um `@PreAuthorize`, no método ou na classe.
+    - **A mutação do aceite, feita e desfeita à mão:**
+      - Tirar o `@PreAuthorize` da classe `UnitController` fez falhar 4 casos: Operador e Consultor criando e editando Unidade.
+      - Tirar o da classe `PlatformTenantController` fez falhar a checagem de anotação. A matriz não percebe, porque a regra por URL ainda recusa: é a defesa em profundidade aparecendo no teste.
+  - **Para estudar:** o `@PreAuthorize` roda quando o método do controller é chamado, depois do Spring MVC ler e validar o corpo (`@Valid`). Um Operador que manda um corpo inválido para `POST /units` recebe `400`, e não `403`. Revela só as regras de validação, a quem já tem Sessão na Empresa. Não mudei nada: fechar isso exigiria a regra por URL no `SecurityConfig`, longe do código. Fica para a sua revisão.
+  - **Para a T5.4:** a matriz vai precisar atribuir a Unidade da matriz ao Operador, que passa a enxergar só as Unidades dele.
+  - **Verificação:** 304 testes unitários e 249 de integração verdes (o `AuthorizationMatrixIT` tem 122).

@@ -4,6 +4,9 @@ import com.myparking.api.tenant.unit.dto.UnitRequest;
 import com.myparking.api.tenant.unit.dto.UnitResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import com.myparking.api.shared.security.Permissions;
+import org.springframework.security.access.prepost.PreAuthorize;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,6 +24,7 @@ import java.util.List;
  * uma Unidade tem Estadias no histórico (RN-15), então {@code DELETE} responde {@code 405}.
  */
 @RestController
+@PreAuthorize(Permissions.MANAGER) // seguro por padrão: as leituras ampliam no método (RN-14)
 @RequestMapping("/units")
 class UnitController {
 
@@ -40,11 +44,13 @@ class UnitController {
     }
 
     /** Todas as Unidades, por nome. Sem paginação: uma Empresa tem poucas (análise 002, seção 5). */
+    @PreAuthorize(Permissions.TENANT_MEMBER)
     @GetMapping
     List<UnitResponse> list() {
         return service.list().stream().map(UnitResponse::from).toList();
     }
 
+    @PreAuthorize(Permissions.TENANT_MEMBER)
     @GetMapping("/{id}")
     UnitResponse get(@PathVariable long id) {
         return UnitResponse.from(service.get(id));
