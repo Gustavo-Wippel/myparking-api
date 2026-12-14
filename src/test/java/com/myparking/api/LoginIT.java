@@ -16,12 +16,15 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** O login do Admin (T2.1; RF-01, RN-03, RN-07; ADRs 0011, 0012 e 0015). */
+/** O login do Admin (T2.1; RF-01, RN-03, RN-07; ADRs 0011, 0012 e 0015). O login numa Empresa: {@link TenantLoginIT}. */
 class LoginIT extends AbstractIntegrationTest {
 
     @Test
     void theAdminLogsInAndGetsTheTokenOnlyInAnHttpOnlyCookie() throws SQLException {
-        Reply reply = attempt(ADMIN_EMAIL, ADMIN_PASSWORD);
+        Reply first = attempt(ADMIN_EMAIL, ADMIN_PASSWORD);
+        assertThat(first.status()).isEqualTo(200);
+        // Com Empresas ACTIVE (as de outras classes de teste), o Admin escolhe a "Plataforma" (T4.1).
+        Reply reply = first.body().contains("\"ticket\"") ? chooseTenant(ticketOf(first), null) : first;
 
         assertThat(reply.status()).isEqualTo(200);
         assertThat(reply.body()).contains("\"role\":\"PLATFORM_ADMIN\"").contains("\"email\":\"" + ADMIN_EMAIL + "\"")

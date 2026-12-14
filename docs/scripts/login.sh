@@ -3,8 +3,9 @@
 #
 # Uso (carregue as funções no shell atual):
 #   source docs/scripts/login.sh
-#   login_admin                              # entra como o Admin do .env, sem exibir a senha
-#   login gestor@empresa.com                 # pede a senha sem ecoar
+#   login_admin                              # o Admin do .env, sem exibir a senha; depois escolhe:
+#   choose plataforma                        #   a Sessão "Plataforma" (ou: choose demo-a)
+#   login gestor@empresa.com                 # pede a senha sem ecoar; com uma Empresa só, entra direto
 #   api GET  /auth/me
 #   api POST /platform/tenants '{"name":"Estacionamento X","slug":"x","cnpj":"11222333000181"}'
 #   logout
@@ -30,9 +31,30 @@ login() {
     read -r -s -p "Senha de $email: " password && echo
   fi
   # A senha vai pelo stdin (--data @-), e não na linha de comando: assim ela não aparece no `ps`.
-  printf '{"email":"%s","password":"%s"}' "$email" "$password" |
+  local reply
+  reply=$(printf '{"email":"%s","password":"%s"}' "$email" "$password" |
     curl -sS -c "$MYPARKING_COOKIES" -b "$MYPARKING_COOKIES" -H 'Content-Type: application/json' \
-      --data @- -w '\nHTTP %{http_code}\n' "$MYPARKING_URL/auth/login"
+      --data @- -w '\nHTTP %{http_code}\n' "$MYPARKING_URL/auth/login")
+  # Com várias opções (o Admin, o Consultor de várias Empresas), a resposta traz um tíquete de 2 minutos
+  # para o segundo passo, choose(). Ele fica só nesta variável do shell, e não aparece na tela.
+  MYPARKING_TICKET=$(printf '%s' "$reply" | sed -n 's/.*"ticket":"\([A-Za-z0-9_-]*\)".*/\1/p')
+  printf '%s\n' "$reply" | sed 's/"ticket":"[^"]*"/"ticket":"***"/'
+  if [ -n "$MYPARKING_TICKET" ]; then
+    echo 'Escolha com: choose <slug da Empresa>  ou  choose plataforma (só o Admin)'
+  fi
+}
+
+# O segundo passo do login (RN-06): o tíquete do login() e a escolha.
+choose() {
+  local tenant="$1" body
+  if [ "$tenant" = "plataforma" ]; then
+    body=$(printf '{"ticket":"%s"}' "$MYPARKING_TICKET")
+  else
+    body=$(printf '{"ticket":"%s","tenant":"%s"}' "$MYPARKING_TICKET" "$tenant")
+  fi
+  printf '%s' "$body" |
+    curl -sS -c "$MYPARKING_COOKIES" -b "$MYPARKING_COOKIES" -H 'Content-Type: application/json' \
+      --data @- -w '\nHTTP %{http_code}\n' "$MYPARKING_URL/auth/login/tenant"
 }
 
 login_admin() {

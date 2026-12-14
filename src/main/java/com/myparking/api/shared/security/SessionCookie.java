@@ -1,8 +1,12 @@
 package com.myparking.api.shared.security;
 
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseCookie;
 
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Optional;
 
 /**
  * O cookie que carrega o JWT (ADR 0012).
@@ -33,6 +37,18 @@ public final class SessionCookie {
     /** Apaga o cookie no navegador: mesmo nome e atributos, valor vazio e {@code Max-Age=0}. */
     public static ResponseCookie cleared() {
         return base("").maxAge(Duration.ZERO).build();
+    }
+
+    /** O valor do cookie que veio na requisição, se veio (válido ou não: quem lê decide). */
+    public static Optional<String> read(HttpServletRequest request) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
+            return Optional.empty();
+        }
+        return Arrays.stream(cookies)
+                .filter(cookie -> NAME.equals(cookie.getName()) && !cookie.getValue().isBlank())
+                .map(Cookie::getValue)
+                .findFirst();
     }
 
     private static ResponseCookie.ResponseCookieBuilder base(String value) {

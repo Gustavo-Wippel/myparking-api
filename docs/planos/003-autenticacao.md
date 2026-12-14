@@ -150,7 +150,7 @@ Ao fim desta fase: o **Admin** cadastra o **Gestor** de uma **Empresa**, o **Ges
 ## Fase 4: Login na Empresa e o fim do header
 Ao fim desta fase: toda requisição de **Empresa** usa a **Empresa** do JWT; o `X-Tenant-ID` não existe mais em perfil nenhum.
 
-- [ ] **T4.1: Login numa Empresa**
+- [x] **T4.1: Login numa Empresa**
   - **O que:**
     - O login lê o **Perfil** e o nome no `tenant_user` da **Empresa** e os coloca no JWT (`tenant`, `role`).
     - Com um **Vínculo**, entra direto. Com mais de um, ou para o **Admin**, devolve as **Empresas** `ACTIVE` e um tíquete (`login_ticket`, por hash, 2 minutos, uso único); `POST /auth/login/tenant` troca o tíquete e a escolha pela **Sessão**.
@@ -462,7 +462,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     
     O Gestor "Gestor Dev" ficou no banco do `dev`, com o Convite pendente.
 
-- **2026-12-14, T3.3:**
+- **2026-12-14, T3.3** (commit af60ab1):
   - `V5__password_reset_request.sql`: uma linha por pedido, com o SHA-256 do e-mail. Vale também para os e-mails inexistentes; contar só os que existem revelaria quais existem.
   - **O limite de 3 por hora registra antes e conta depois.** Dois pedidos simultâneos podem os dois ficar sem e-mail, mas nunca os dois enviar além do limite. A falha é para o lado seguro, sem trava.
   - **Decisão nova:** o e-mail de redefinição sai em segundo plano (`applicationTaskExecutor`, com o MDC copiado para o `requestId` seguir no log).
@@ -495,3 +495,45 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **Verificação:**
     - 300 testes unitários e 97 de integração verdes;
     - no `dev`: a V5 foi aplicada; o e-mail chegou ao Mailpit; um token inválido deu 400; os logs não têm e-mail nem token, só ids.
+
+- **2026-12-14, T4.1:**
+  - `V6__login_ticket.sql` no autenticador: só o SHA-256 do tíquete (32 bytes, único), o Usuário, o vencimento (2 minutos) e o `used_at`. As linhas vencidas são apagadas a cada tíquete emitido.
+  - O gerador e o hash dos segredos foram para `shared.security.SecretTokens`, usado pelos links de senha e pelo tíquete.
+  - **O primeiro passo (`POST /auth/login`)** responde sempre `200`:
+    - com uma opção só, abre a Sessão e devolve o cookie, como antes;
+    - com várias, devolve `{ticket, expiresAt, platform, tenants: [{slug, name}]}`, sem cookie de Sessão. O front distingue pelo campo `ticket`. É o desenho do `stateToken` da Okta: um comprovante curto e de uso único entre os passos do login.
+  - **O segundo passo (`POST /auth/login/tenant`)** recebe `{ticket, tenant}`, com `tenant` nulo para a "Plataforma".
+  - **Decisão nova:** o segundo passo confere a escolha de novo, em vez de confiar na lista do primeiro. Um Vínculo revogado ou uma Empresa suspensa nesses 2 minutos já valem.
+  - **Decisão nova:** uma escolha recusada não gasta o tíquete. O tíquete é gasto na mesma transação que abre a Sessão (`Propagation.MANDATORY`), e a recusa desfaz tudo. Assim, quem escolheu uma Empresa suspensa ainda pode escolher outra dentro dos 2 minutos.
+  - **Recusas do segundo passo:**
+    - tíquete inexistente, vencido ou usado: a mesma resposta, `401 INVALID_LOGIN_TICKET`. É `401` porque a saída é entrar de novo, e o front já leva o `401` ao login (D26);
+    - Empresa fora das opções, exista ela ou não: o mesmo `403 ACCESS_DENIED`. O slug pedido não vai para o log;
+    - "Plataforma" pedida por quem não é Admin: `403 ACCESS_DENIED`.
+  - **Decisão nova:** o Admin sem nenhuma Empresa ACTIVE entra direto na "Plataforma", porque é a única opção (RN-06: "com uma só, entra direto").
+  - **Decisão nova:** sem nenhuma Empresa ACTIVE entre os Vínculos, quem acertou a senha recebe a situação: a suspensa primeiro (`403 TENANT_SUSPENDED`), senão `503 TENANT_UNAVAILABLE`. Uma Empresa indisponível só nesta instância também dá `503`.
+  - O Perfil vem do `tenant_user`, lido só no banco da Empresa que vai abrir (`TenantContext.callAs`). O JWT leva `tenant` (o slug) e `role` (o Perfil).
+  - **Desvio do plano:** o nome não vai no JWT. As claims ficam só com ids e o Perfil, a regra da T2.1, porque o token não é cifrado. O nome continua no banco da Empresa.
+  - **Decisão nova:** um Vínculo sem cadastro ativo na Empresa recebe a recusa de senha errada (`401`), com um `WARN` de inconsistência. A RN-19 não deveria deixar isso acontecer.
+  - **Adiantado da T6.2:** na primeira vez que o Admin entra numa Empresa, o `tenant_user` dele é criado ("Admin da plataforma", `MANAGER`, `platform_admin = true`).
+    - Sem isso, a T6.1 (a chave estrangeira do "quem fez") quebraria o Check-in do Admin até a T6.2.
+    - Na Sessão de Empresa, o JWT do Admin leva `role = MANAGER` e não acessa `/platform`, porque a Sessão vale para uma Empresa só (RN-06). A lista marcada e as proteções continuam na T6.2.
+  - **Novo login encerra a Sessão anterior (D35):** o login e o segundo passo leem o cookie que veio na requisição e encerram a Sessão dele com `NEW_LOGIN`. Trocar de Empresa, portanto, encerra a da Empresa anterior.
+    - O cookie velho só conta se o token for válido de verdade. Ele passa pelo mesmo `JwtDecoder` das rotas: assinatura, vencimento e Sessão ativa.
+    - Sem essa conferência, alguém mandaria no cookie um token inventado com o `sid` de outra pessoa, e o próprio login dele encerraria a Sessão alheia.
+  - `TENANT_SUSPENDED` virou a `TenantSuspendedException`, usada pelo `TenantFilter` e pelo login.
+  - **Risco aceito:** a redefinição de senha não invalida um tíquete já emitido. Ele vale no máximo 2 minutos e só foi emitido para quem acertou a senha antiga.
+  - **Testes:**
+    - o login dos testes escolhe a "Plataforma" quando o Admin recebe a escolha;
+    - o `LoginIT` passou a fazer os dois passos;
+    - o `TenantLoginIT` é novo e tem 7 testes:
+      - o Gestor cadastrado pelo Admin aceita o Convite e entra direto, com `tenant` e `role` no JWT e a Sessão gravada com a Empresa;
+      - o Admin vê a "Plataforma" e as Empresas ACTIVE, mas não a suspensa; entra numa Empresa (o cadastro dele nasce) e depois na "Plataforma";
+      - o Consultor com duas Empresas: as três recusas não gastam o tíquete, a Empresa alheia e a inexistente dão a mesma resposta, e o tíquete serve uma vez;
+      - o tíquete vencido e o inventado dão a mesma recusa, e só o hash está no banco;
+      - a Empresa suspensa só aparece para a senha certa;
+      - o segundo login com o cookie do primeiro encerra a primeira Sessão (`NEW_LOGIN`);
+      - um Vínculo sem cadastro ativo na Empresa não entra.
+  - `docs/scripts/login.sh`: a função `choose` faz o segundo passo. O tíquete fica numa variável do shell e não aparece na tela.
+  - **Verificação:**
+    - 300 testes unitários e 104 de integração verdes;
+    - no `dev`, a V6 foi aplicada. O `login_admin` recebeu a escolha ("Plataforma", Demo A e Demo B), e o `choose demo-a` abriu a Sessão como `MANAGER`, com o cadastro do Admin criado na Demo A. O tíquete reusado deu 401. O novo login na "Plataforma" encerrou a Sessão da Demo A com `NEW_LOGIN`. O log não tem JWT, tíquete nem e-mail.

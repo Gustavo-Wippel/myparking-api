@@ -110,8 +110,7 @@ public class TenantFilter extends OncePerRequestFilter {
         switch (tenant.get().status()) {
             case ACTIVE -> { } // segue abaixo
             case SUSPENDED -> {
-                reject(request, response, new ApiException(HttpStatus.FORBIDDEN, "TENANT_SUSPENDED",
-                        "Esta Empresa está suspensa."));
+                reject(request, response, new TenantSuspendedException());
                 return;
             }
             case PROVISIONING, FAILED -> {

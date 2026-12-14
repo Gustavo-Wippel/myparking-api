@@ -24,16 +24,7 @@ class CookieBearerTokenResolver implements BearerTokenResolver {
         if (ENTRY_PATHS.contains(pathWithinApplication(request))) {
             return null;
         }
-        Cookie[] cookies = request.getCookies();
-        if (cookies == null) {
-            return null;
-        }
-        for (Cookie cookie : cookies) {
-            if (SessionCookie.NAME.equals(cookie.getName()) && !cookie.getValue().isBlank()) {
-                return cookie.getValue();
-            }
-        }
-        return null;
+        return SessionCookie.read(request).orElse(null);
     }
 
     /** O cookie da Sessão veio na requisição, válido ou não (a regra do CSRF da {@code SecurityConfig}). */

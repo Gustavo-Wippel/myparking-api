@@ -1,34 +1,22 @@
 package com.myparking.api.platform.auth;
 
+import com.myparking.api.shared.security.SecretTokens;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Clock;
-import java.util.Base64;
 import java.util.UUID;
 
 /**
- * Emite os tokens dos links de Convite e de redefinição (RN-12; OWASP Forgot Password Cheat Sheet).
+ * Emite os tokens dos links de Convite e de redefinição (RN-12; OWASP Forgot Password Cheat Sheet). O
+ * segredo e o hash vêm de {@link SecretTokens}: 256 bits aleatórios, e só o SHA-256 no banco.
  *
- * <ul>
- *   <li><b>Aleatório de verdade</b>: 32 bytes (256 bits) do {@link SecureRandom}, o gerador criptográfico
- *       do Java. Um {@code Random} comum ou um UUID v4 seriam previsíveis ou curtos demais.</li>
- *   <li><b>Base64url</b> sem {@code =}: só letras, números, {@code -} e {@code _}, seguros numa URL.</li>
- *   <li><b>Só o hash no banco</b> (SHA-256): quem lê o banco não tem o link.</li>
- *   <li><b>Um link válido por vez</b>: emitir um novo invalida os anteriores da mesma finalidade (o
- *       reenvio do Convite, RN-12).</li>
- * </ul>
+ * <p><b>Um link válido por vez</b>: emitir um novo invalida os anteriores da mesma finalidade (o reenvio
+ * do Convite, RN-12).
  */
 @Component
 public class PasswordTokens {
 
-    private static final int TOKEN_BYTES = 32;
-
-    private final SecureRandom random = new SecureRandom();
     private final PasswordTokenRepository tokens;
     private final Clock clock;
 
@@ -42,19 +30,13 @@ public class PasswordTokens {
     public String issue(UUID userId, PasswordToken.Purpose purpose) {
         tokens.findByUserIdAndPurposeAndUsedAtIsNull(userId, purpose)
                 .forEach(previous -> previous.markUsed(clock.instant()));
-        byte[] raw = new byte[TOKEN_BYTES];
-        random.nextBytes(raw);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+        String token = SecretTokens.generate();
         tokens.save(new PasswordToken(hash(token), userId, purpose, clock.instant()));
         return token;
     }
 
     /** SHA-256 do texto do token: o que fica no banco e o que a busca usa. */
     static byte[] hash(String token) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 é obrigatório em toda JVM", e);
-        }
+        return SecretTokens.hash(token);
     }
 }

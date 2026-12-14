@@ -39,6 +39,8 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.function.Consumer;
 
 import tools.jackson.databind.JsonNode;
@@ -266,11 +268,45 @@ abstract class AbstractIntegrationTest {
         }
     }
 
-    /** Faz login e devolve a Sessão (cookie + token CSRF). Falha o teste se o login não der 200. */
+    /**
+     * Faz login e devolve a Sessão (cookie + token CSRF). Se houver escolha (o Admin, T4.1), entra na
+     * "Plataforma". Falha o teste se um dos passos não der 200.
+     */
     Login login(String email, String password) {
+        return login(email, password, null);
+    }
+
+    /**
+     * O mesmo, escolhendo a Empresa {@code tenant} se o login pedir a escolha ({@code null}: a "Plataforma").
+     * Com uma opção só, a escolha é ignorada: o login já entra.
+     */
+    Login login(String email, String password, String tenant) {
         Reply reply = call(HttpMethod.POST, "/auth/login", null,
                 "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password));
         assertThat(reply.status()).as("login de %s", email).isEqualTo(200);
+        if (reply.body().contains("\"ticket\"")) {
+            reply = chooseTenant(ticketOf(reply), tenant);
+            assertThat(reply.status()).as("escolha de %s", tenant).isEqualTo(200);
+        }
+        return loginOf(reply);
+    }
+
+    /** O segundo passo do login: o tíquete e a Empresa ({@code null}: a "Plataforma"). */
+    Reply chooseTenant(String ticket, String tenant) {
+        return call(HttpMethod.POST, "/auth/login/tenant", null, tenant == null
+                ? "{\"ticket\":\"%s\"}".formatted(ticket)
+                : "{\"ticket\":\"%s\",\"tenant\":\"%s\"}".formatted(ticket, tenant));
+    }
+
+    /** O tíquete da resposta do primeiro passo. */
+    static String ticketOf(Reply reply) {
+        Matcher ticket = Pattern.compile("\"ticket\":\"([A-Za-z0-9_-]+)\"").matcher(reply.body());
+        assertThat(ticket.find()).as("a resposta traz o tíquete: %s", reply.body()).isTrue();
+        return ticket.group(1);
+    }
+
+    /** A Sessão (cookie + token CSRF) de uma resposta que abriu uma. */
+    static Login loginOf(Reply reply) {
         List<String> setCookies = reply.headers().get(HttpHeaders.SET_COOKIE);
         return new Login(cookieValue(setCookies, "__Host-session"),
                 cookieValue(setCookies, "XSRF-TOKEN").substring("XSRF-TOKEN=".length()));

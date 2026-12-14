@@ -7,6 +7,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.util.Optional;
+import java.util.UUID;
 
 /** O cadastro dos Usuários no banco da Empresa da requisição (o {@code TenantContext}). */
 @Service
@@ -38,5 +40,25 @@ public class TenantUserService {
                     return leftover;
                 })
                 .orElseGet(() -> users.save(new TenantUser(UuidV7.next(), name, email, role, clock.instant())));
+    }
+
+    /** O cadastro ativo do Usuário nesta Empresa, para o login (T4.1); vazio se não há ou foi desligado. */
+    @TenantTransactional(readOnly = true)
+    public Optional<TenantUser> findActive(UUID id) {
+        return users.findById(id).filter(TenantUser::isActive);
+    }
+
+    /**
+     * O cadastro do Admin nesta Empresa, criado na primeira vez que ele entra (RN-16, D21).
+     *
+     * @param email já normalizado
+     */
+    @TenantTransactional
+    public TenantUser platformAdmin(UUID adminId, String email) {
+        return users.findById(adminId).orElseGet(() -> {
+            TenantUser admin = users.save(TenantUser.platformAdmin(adminId, email, clock.instant()));
+            log.info("Admin {} entrou nesta Empresa pela primeira vez: cadastro criado", adminId);
+            return admin;
+        });
     }
 }

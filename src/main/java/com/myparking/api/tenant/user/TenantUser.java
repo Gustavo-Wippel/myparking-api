@@ -64,6 +64,19 @@ public class TenantUser {
         this.updatedAt = now;
     }
 
+    /** O nome com que o Admin aparece numa Empresa (RN-16: as ações dele aparecem como feitas pelo Admin). */
+    public static final String PLATFORM_ADMIN_NAME = "Admin da plataforma";
+
+    /**
+     * O cadastro do Admin numa Empresa, criado na primeira vez que ele entra nela (RN-16): age como
+     * Gestor, e {@code platform_admin} o marca para a lista e para as proteções da T6.2.
+     */
+    public static TenantUser platformAdmin(UUID adminId, String email, Instant now) {
+        TenantUser admin = new TenantUser(adminId, PLATFORM_ADMIN_NAME, email, TenantRole.MANAGER, now);
+        admin.platformAdmin = true;
+        return admin;
+    }
+
     /**
      * Reaproveita a sobra de um cadastro que falhou no meio (RN-11): o id continua o mesmo, e o nome e o
      * Perfil passam a ser os do pedido novo.
