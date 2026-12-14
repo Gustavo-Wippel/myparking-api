@@ -70,11 +70,13 @@ public class TeamService {
     /** Muda o Perfil (RN-10). O mesmo Perfil não muda nada, nem encerra Sessões. */
     public TenantUser changeRole(TenantRef tenant, UUID targetId, TenantRole role, UUID actorId) {
         TenantUser target = activeIn(tenant, targetId);
+        // Quem pode, ANTES de conferir o Vínculo: o Admin não tem Vínculo nas Empresas (entra pelo privilégio,
+        // RN-16), e a tentativa de mudar o cadastro dele tem de dar 403, não 404 (achado na T6.2).
+        checkMayManage(actorId, target, role);
         Membership.Key key = new Membership.Key(targetId, tenant.id());
         if (!memberships.existsById(key)) {
             throw new UserNotFoundException(); // sobra de um cadastro que falhou: não tem Vínculo a mudar
         }
-        checkMayManage(actorId, target, role);
         if (target.getRole() == role) {
             return target;
         }

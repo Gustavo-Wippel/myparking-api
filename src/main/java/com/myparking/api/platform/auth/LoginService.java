@@ -222,7 +222,7 @@ public class LoginService {
 
         TenantUser profile = TenantContext.callAs(tenant.slug(), () -> user.isPlatformAdmin()
                 ? tenantUsers.platformAdmin(user.getId(), user.getEmail())
-                : tenantUsers.findActive(user.getId()).orElse(null));
+                : tenantUsers.enter(user.getId()).orElse(null));
         if (profile == null) {
             // Vínculo no autenticador sem cadastro ativo na Empresa: não deveria acontecer (a RN-19 grava a
             // Empresa primeiro e, ao revogar, apaga o Vínculo primeiro). Na dúvida, não entra.
@@ -235,8 +235,8 @@ public class LoginService {
         Session session = sessions.save(Session.inTenant(user.getId(), tenant.id(), clock.instant()));
         String token = issuer.issue(user.getId(), session.getId(), role, tenant.slug(),
                 session.getCreatedAt(), session.getExpiresAt());
-        log.info("Login: Usuário {} abriu a Sessão {} na Empresa {} como {}", user.getId(), session.getId(),
-                tenant.slug(), role);
+        log.info("Login: Usuário {} abriu a Sessão {} na Empresa {} como {}{}", user.getId(), session.getId(),
+                tenant.slug(), role, user.isPlatformAdmin() ? " (Admin da plataforma, ADR 0014)" : "");
         return new LoginResult(user, session, role, tenant.slug(), token);
     }
 

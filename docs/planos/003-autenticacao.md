@@ -233,7 +233,7 @@ Ao fim desta fase: as **Estadias** dizem quem fez, o **Admin** atua nas **Empres
   - **Aceite:** a **Estadia** mostra "Check-in por" e "Checkout por"; depois da revogação, o nome continua. (RF-12, RN-17)
   - **Verificar:** `curl` no **Check-in** e no `GET /stays/{id}`
 
-- [ ] **T6.2: O Admin dentro das Empresas**
+- [x] **T6.2: O Admin dentro das Empresas**
   - **O que:** na primeira **Sessão** do **Admin** numa **Empresa**, o `tenant_user` dele é criado (`platform_admin = true`); ele age como **Gestor**; aparece marcado na lista; o **Gestor** não o revoga nem muda o **Perfil** dele.
   - **Arquivos:** `platform/auth/*`, `tenant/user/*`, testes
   - **Conceito:** transparência e rastro como compensação ao privilégio amplo (ADR 0014).
@@ -713,7 +713,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
       - o Gestor vê `unitIds`.
     - O log tem só ids, sem e-mail nem token.
 
-- **2026-12-14, T6.1:**
+- **2026-12-14, T6.1** (commit 5a7b58a):
   - **Referências:** Vlad Mihalcea, *ManyToOne best practices* e *N+1 query problem*; Baeldung, *N+1 in Spring*. A regra: `@ManyToOne` sempre `LAZY`, porque o padrão do JPA é EAGER, e a consulta que precisa da associação a busca junto, com `@EntityGraph` ou `join fetch`.
   - **A migration `V8__stay_by.sql`:**
     - `check_in_by` e `check_out_by` são chaves estrangeiras para `tenant_user`, no mesmo banco. É o ganho da ADR 0013.
@@ -739,3 +739,28 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
       - a Estadia antiga SMK4T43 vem com `null`;
       - o Checkout e o `GET /stays/{id}` mostram os dois nomes.
     - Com o SQL do Hibernate ligado, a lista é **um SELECT só**: `from stay s1_0 left join tenant_user cib1_0 on cib1_0.id=s1_0.check_in_by`.
+
+- **2026-12-14, T6.2:**
+  - **O que já vinha das tarefas anteriores:**
+    - o cadastro do Admin criado na primeira entrada (T4.1);
+    - o Admin marcado na lista (T5.1);
+    - as proteções do cadastro dele (T5.2);
+    - o nome dele nas Estadias (T6.1).
+  - **O que faltava da ADR 0014:** "a Empresa vê **quando** o Admin entrou e o que fez".
+  - **Decisão nova, por princípio, a transparência que a ADR 0014 promete:**
+    - A `V9__tenant_user_last_login.sql` guarda o último acesso de cada pessoa à Empresa. O login o grava, e o Gestor o vê na lista (`lastLoginAt`), nulo para quem nunca entrou.
+    - Vale para todos, não só para o Admin, porque é o mesmo dado e ajuda o Gestor com a equipe.
+    - O log do login marca a entrada do Admin com "(Admin da plataforma, ADR 0014)".
+  - **Detalhe técnico:** o último acesso é gravado com um `UPDATE` direto (`@Modifying`), e não pelo dirty checking da entidade. Um UPDATE em massa (*bulk update*) não incrementa o `version`. Assim, dois logins simultâneos, ou um login durante a mudança de Perfil, não causam conflito de travamento otimista. Na entidade, a coluna é somente leitura (`insertable = false, updatable = false`).
+  - **Bug achado e corrigido (da T5.2):** mudar o Perfil do Admin dava `404`, e não `403`.
+    - **A causa:** o Admin não tem Vínculo nas Empresas (entra pelo privilégio), e a checagem "tem Vínculo?" vinha antes de "quem pode?".
+    - **A correção:** o `TeamService.changeRole` confere a permissão primeiro.
+    - **Por que escapou:** o `TeamChangesIT` só testava a revogação do Admin, que já dava `403`.
+  - **Testes:** o `PlatformAdminInTenantIT` é novo e tem 4 testes:
+    - o Admin cria Unidade e Tabela e faz o Check-in, e a Estadia mostra "Admin da plataforma";
+    - o Gestor vê o Admin marcado e com o último acesso, e cada entrada atualiza o mesmo cadastro;
+    - o Gestor não revoga o Admin nem muda o Perfil dele (`403`), e o Admin continua ativo;
+    - o Admin só aparece nas Empresas em que entrou, e quem nunca entrou tem `lastLoginAt` nulo.
+    
+    O relógio da API anda de segundo em segundo (`ClockConfig`), então o teste do "cada entrada atualiza" volta o valor um dia no banco antes da segunda entrada.
+  - **Verificação:** 307 testes unitários e 265 de integração verdes. A `V9` roda no `dev` no smoke test do fim da Fase 6.

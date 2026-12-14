@@ -94,23 +94,37 @@ public class TenantUserService {
         return users.findById(id);
     }
 
-    /** O cadastro ativo do Usuário nesta Empresa, para o login (T4.1); vazio se não há ou foi desligado. */
+    /**
+     * O login nesta Empresa (T4.1, T6.2): o cadastro ativo, com o último acesso gravado; vazio se não há
+     * ou foi desligado.
+     */
+    @TenantTransactional
+    public Optional<TenantUser> enter(UUID id) {
+        Optional<TenantUser> active = users.findById(id).filter(TenantUser::isActive);
+        active.ifPresent(user -> users.recordLogin(id, clock.instant()));
+        return active;
+    }
+
+    /** O cadastro ativo do Usuário nesta Empresa; vazio se não há ou foi desligado. */
     @TenantTransactional(readOnly = true)
     public Optional<TenantUser> findActive(UUID id) {
         return users.findById(id).filter(TenantUser::isActive);
     }
 
     /**
-     * O cadastro do Admin nesta Empresa, criado na primeira vez que ele entra (RN-16, D21).
+     * O cadastro do Admin nesta Empresa, criado na primeira vez que ele entra (RN-16, D21). Cada entrada grava
+     * o último acesso, como a de qualquer pessoa.
      *
      * @param email já normalizado
      */
     @TenantTransactional
     public TenantUser platformAdmin(UUID adminId, String email) {
-        return users.findById(adminId).orElseGet(() -> {
-            TenantUser admin = users.save(TenantUser.platformAdmin(adminId, email, clock.instant()));
+        TenantUser admin = users.findById(adminId).orElseGet(() -> {
+            TenantUser created = users.save(TenantUser.platformAdmin(adminId, email, clock.instant()));
             log.info("Admin {} entrou nesta Empresa pela primeira vez: cadastro criado", adminId);
-            return admin;
+            return created;
         });
+        users.recordLogin(adminId, clock.instant()); // a Empresa vê quando o Admin entrou (ADR 0014)
+        return admin;
     }
 }

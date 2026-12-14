@@ -49,6 +49,14 @@ public class TenantUser {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /**
+     * O último login nesta Empresa (T6.2, ADR 0014). Somente leitura na entidade: o login o grava com um
+     * UPDATE direto ({@link TenantUserRepository#recordLogin}), sem passar pelo {@code version}. Assim um
+     * login não conflita com uma mudança de Perfil feita no mesmo instante.
+     */
+    @Column(name = "last_login_at", insertable = false, updatable = false)
+    private Instant lastLoginAt;
+
     /** Exigido pelo JPA. Não use. */
     protected TenantUser() {
     }
@@ -121,6 +129,11 @@ public class TenantUser {
 
     public boolean isActive() {
         return active;
+    }
+
+    /** Nulo para quem ainda não entrou nesta Empresa. */
+    public Instant getLastLoginAt() {
+        return lastLoginAt;
     }
 
     public boolean isPlatformAdmin() {
