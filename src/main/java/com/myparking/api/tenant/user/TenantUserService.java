@@ -1,5 +1,6 @@
 package com.myparking.api.tenant.user;
 
+import com.myparking.api.shared.error.ConcealedConflictException;
 import com.myparking.api.shared.id.UuidV7;
 import com.myparking.api.tenancy.TenantTransactional;
 import org.slf4j.Logger;
@@ -7,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -40,6 +42,42 @@ public class TenantUserService {
                     return leftover;
                 })
                 .orElseGet(() -> users.save(new TenantUser(UuidV7.next(), name, email, role, clock.instant())));
+    }
+
+    /**
+     * O cadastro, nesta Empresa, de um Usuário que já existe no autenticador (o Consultor que ganha mais um
+     * Vínculo, RN-11), com o id dele. Uma sobra ativa com o mesmo id (uma concessão que falhou no meio) é
+     * reaproveitada. Um cadastro desligado (quem já teve Vínculo aqui) ou o e-mail com outro id são
+     * recusados como qualquer e-mail usado: o recadastro é melhoria futura (D15).
+     */
+    @TenantTransactional
+    public TenantUser registerExisting(UUID id, String name, String email, TenantRole role) {
+        Optional<TenantUser> leftover = users.findById(id);
+        if (leftover.isPresent()) {
+            if (!leftover.get().isActive()) {
+                throw new ConcealedConflictException("Vínculo recusado: o Usuário " + id + " já foi desligado desta Empresa");
+            }
+            leftover.get().reuse(name, role, clock.instant());
+            log.info("Cadastro {} reaproveitado: sobra de uma concessão que falhou no meio", id);
+            return leftover.get();
+        }
+        users.findByEmail(email).ifPresent(other -> {
+            throw new ConcealedConflictException("Vínculo recusado: o e-mail do Usuário " + id
+                    + " está no cadastro " + other.getId() + " desta Empresa");
+        });
+        return users.save(new TenantUser(id, name, email, role, clock.instant()));
+    }
+
+    /** Todos os cadastros desta Empresa, ativos e desligados, por nome (a lista do Gestor, T5.1). */
+    @TenantTransactional(readOnly = true)
+    public List<TenantUser> list() {
+        return users.findAllByOrderByNameAscIdAsc();
+    }
+
+    /** O cadastro, ativo ou não, de um Usuário nesta Empresa. */
+    @TenantTransactional(readOnly = true)
+    public Optional<TenantUser> find(UUID id) {
+        return users.findById(id);
     }
 
     /** O cadastro ativo do Usuário nesta Empresa, para o login (T4.1); vazio se não há ou foi desligado. */

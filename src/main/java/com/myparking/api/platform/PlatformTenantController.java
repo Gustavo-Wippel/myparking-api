@@ -9,7 +9,6 @@ import com.myparking.api.platform.dto.SuspendTenantRequest;
 import com.myparking.api.platform.dto.TenantDetailResponse;
 import com.myparking.api.platform.dto.TenantResponse;
 import com.myparking.api.tenant.user.TenantRole;
-import com.myparking.api.tenant.user.TenantUser;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -133,10 +132,10 @@ public class PlatformTenantController {
         if (tenant.getStatus() != TenantStatus.ACTIVE) {
             throw new TenantStatusConflictException("A Empresa precisa estar ativa para receber um Gestor.");
         }
-        TenantUser manager = registrations.register(
+        UserRegistrationService.Registration manager = registrations.register(
                 new UserRegistrationService.TenantRef(tenant.getId(), tenant.getSlug(), tenant.getName()),
                 request.name(), request.email(), TenantRole.MANAGER, idOf(admin));
-        return RegisteredUserResponse.of(manager);
+        return RegisteredUserResponse.of(manager.user(), manager.invited());
     }
 
     /** O id do Admin da Sessão: o {@code sub} do JWT. */

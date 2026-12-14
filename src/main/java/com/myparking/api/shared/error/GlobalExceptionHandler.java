@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -127,6 +128,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             }
         }
         return null;
+    }
+
+    /**
+     * {@code 403 ACCESS_DENIED} vindo do {@code @PreAuthorize} (P4): a Sessão vale, mas o Perfil não permite a
+     * ação (RN-14). O {@code @PreAuthorize} recusa DENTRO do Spring MVC, com uma
+     * {@code AuthorizationDeniedException} (uma {@link AccessDeniedException}); sem este tratamento, o
+     * {@link #handleUnexpected} a pegaria e responderia {@code 500}. A mesma resposta do
+     * {@code ActionNotAllowedException} das recusas da cadeia de filtros.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Object> handleAccessDenied(AccessDeniedException ex, WebRequest request) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN,
+                "Você não tem permissão para esta ação.");
+        body.setProperty(CODE, "ACCESS_DENIED");
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.FORBIDDEN, request);
     }
 
     /** Um 500 de propósito (ConcealedConflictException): a mesma resposta de um erro inesperado. */

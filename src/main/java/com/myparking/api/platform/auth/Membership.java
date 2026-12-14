@@ -28,13 +28,30 @@ public class Membership {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /**
+     * Se o Vínculo é de Consultor (V7): só o necessário para a RN-02 ("só o Consultor tem Vínculo com mais
+     * de uma Empresa"), que é uma regra entre Empresas. O Perfil em si continua no banco da Empresa.
+     */
+    @Column(nullable = false)
+    private boolean consultant;
+
     /** Exigido pelo JPA. Não use. */
     protected Membership() {
     }
 
-    public Membership(UUID userId, UUID tenantId, Instant now) {
+    public Membership(UUID userId, UUID tenantId, boolean consultant, Instant now) {
         this.id = new Key(userId, tenantId);
+        this.consultant = consultant;
         this.createdAt = now;
+    }
+
+    public boolean isConsultant() {
+        return consultant;
+    }
+
+    /** Acompanha a mudança de Perfil (T5.2): gravada no autenticador antes do banco da Empresa (RN-19). */
+    public void setConsultant(boolean consultant) {
+        this.consultant = consultant;
     }
 
     public UUID userId() {

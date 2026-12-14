@@ -191,9 +191,10 @@ class TenantLoginIT extends AbstractIntegrationTest {
             }
             for (String slug : slugs) {
                 try (PreparedStatement sql = auth.prepareStatement(
-                        "insert into membership (user_id, tenant_id, created_at) values (?::uuid, ?::uuid, now())")) {
+                        "insert into membership (user_id, tenant_id, consultant, created_at) values (?::uuid, ?::uuid, ?, now())")) {
                     sql.setString(1, id);
                     sql.setString(2, tenantId(slug));
+                    sql.setBoolean(3, role.equals("CONSULTANT"));
                     sql.executeUpdate();
                 }
                 try (Connection tenant = tenantDatabase(slug); PreparedStatement sql = tenant.prepareStatement(

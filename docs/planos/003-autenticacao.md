@@ -186,7 +186,7 @@ Ao fim desta fase: toda requisição de **Empresa** usa a **Empresa** do JWT; o 
 ## Fase 5: Usuários da Empresa e Perfis
 Ao fim desta fase: o **Gestor** administra a equipe, e cada **Perfil** só faz o que a matriz permite.
 
-- [ ] **T5.1: Equipe da Empresa: cadastrar, listar e reenviar Convite**
+- [x] **T5.1: Equipe da Empresa: cadastrar, listar e reenviar Convite**
   - **O que:**
     - `POST /users` (**Operador** ou **Consultor**) com os casos da RN-11 e a RN-02. O **Consultor** existente ganha o **Vínculo** sem **Convite**.
     - `GET /users`, com o **Admin** marcado como "Admin da plataforma".
@@ -562,7 +562,7 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
     - 304 testes unitários e 111 de integração verdes;
     - no `dev`, sem Sessão e com `X-Tenant-ID: demo-a`: `401`. Na "Plataforma": `400 TENANT_REQUIRED`. Na `demo-a` com `X-Tenant-ID: demo-b`: `200` com `"tenantSlug":"demo-a"`. O MDC mostra `[demo-a]` e o id do Usuário.
 
-- **2026-12-14, T4.3:**
+- **2026-12-14, T4.3** (commit eef005f):
   - **Testes:** o `AbstractIntegrationTest` cadastra um Gestor em cada Empresa usada (`gestor@<slug>.test`) pelo caminho real.
     1. O Admin o cadastra pelo `POST /platform/tenants/{id}/managers`.
     2. O link do Convite é lido no Mailpit.
@@ -584,3 +584,34 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
       - o log não tem JWT, token nem e-mail.
     
     No banco do `dev` ficaram o "Gestor Smoke", a Unidade "Smoke T4.3" e uma Estadia aberta (`SMK4T43`) na `demo-a`.
+
+- **2026-12-14, T5.1:**
+  - **Rotas** (só para o Gestor, com `@PreAuthorize("hasRole('MANAGER')")` na classe, P4):
+    - `POST /users`: o Gestor cadastra um Operador ou concede Vínculo a um Consultor;
+    - `GET /users`: a equipe, por nome, com os desligados, o Admin marcado (`platformAdmin`) e o Convite pendente (`invitationPending`, lido no autenticador numa consulta só);
+    - `POST /users/{id}/invitation`: reenvia o Convite (`204`), e o link anterior deixa de valer.
+  - **Decisão nova (lacuna da análise, para a sua revisão):** a RN-02 vale entre Empresas, mas o Perfil mora no banco de cada uma (ADR 0013). Para conceder o Vínculo a um Consultor que já existe, a API precisaria ler o banco de OUTRA Empresa dentro da requisição, o que quebra o isolamento.
+    - A `V7__membership_consultant.sql` marca no autenticador se cada Vínculo é de Consultor. É só o necessário para a RN-02, não o Perfil.
+    - O Consultor existente ganha o Vínculo se todos os Vínculos dele forem de Consultor e nenhum for com esta Empresa. Qualquer outro caso dá o `500` da RN-11: o Admin, quem foi desligado de todas, o Gestor ou Operador de outra Empresa.
+    - A T5.2 mantém a marca junto com a mudança de Perfil, no autenticador primeiro (RN-19).
+    - Talvez mereça um adendo à ADR 0013.
+  - **O Consultor existente:** o cadastro na Empresa é gravado primeiro, com o id que ele já tem. Uma sobra ativa com o mesmo id é reaproveitada. Um cadastro desligado nesta Empresa, ou o e-mail com outro id, dão o mesmo `500` (o recadastro continua melhoria futura, D15). Sem Convite: a senha continua a dele.
+  - **Decisão nova:** o `POST /users` aceita só `OPERATOR` e `CONSULTANT`. Qualquer outro valor dá `400 VALIDATION_ERROR` no campo `role`. O Gestor vem do Admin, pela plataforma (RN-09).
+  - **Decisão nova:** o reenvio do Convite de um Gestor é só do Admin (RN-09); para o Gestor, `403`. Reenviar para quem já definiu a senha dá `409 INVITATION_ALREADY_ACCEPTED`, que sugere o "Esqueci minha senha". Um id de outra Empresa dá `404 USER_NOT_FOUND`, como um inexistente.
+  - A resposta do cadastro ganhou `invited`: `false` para o Consultor que só ganhou o Vínculo. Vale também na rota de Gestores da plataforma.
+  - **Adiantado da T5.3:** o `@EnableMethodSecurity` e o tratamento do `AccessDeniedException` no `GlobalExceptionHandler`. O `@PreAuthorize` recusa dentro do Spring MVC com uma `AuthorizationDeniedException`, e sem esse tratamento o handler genérico de `Exception` responderia `500`. Agora é `403 ACCESS_DENIED`, igual às recusas da cadeia de filtros.
+  - **Pacote:** o `TeamController` ficou em `platform.auth`, ao lado do `UserRegistrationService`, porque junta os dois bancos. Assim a dependência vai num sentido só (`platform.auth` → `tenant.user`).
+  - **Testes:** o `TeamIT` é novo e tem 10 testes:
+    - o Operador recebe o Convite;
+    - o Consultor existente ganha o Vínculo sem Convite, e a senha dele vale nas duas Empresas;
+    - o Operador de outra Empresa dá `500`, como Operador ou como Consultor;
+    - o Consultor não ganha um segundo Vínculo na mesma Empresa;
+    - o reenvio invalida o link anterior, e depois do aceite dá `409`;
+    - um Usuário de outra Empresa dá `404`;
+    - a lista mostra o Convite pendente e o Admin marcado, sem os Usuários da outra Empresa;
+    - o Operador recebe `403` na equipe;
+    - o Gestor não cadastra nem reconvida Gestores, e o Admin reconvida;
+    - o cadastro leva pelo menos 200 ms.
+    
+    O `TenantLoginIT` grava a marca de Consultor nos Vínculos que cria.
+  - **Verificação:** 304 testes unitários e 121 de integração verdes. O log tem só ids, nenhum e-mail.
