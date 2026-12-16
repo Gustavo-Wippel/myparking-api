@@ -14,7 +14,7 @@ class TenantTest {
 
     private static Tenant newTenant() {
         return new Tenant("centro", "Estacionamento Centro", "11222333000181",
-                "localhost", 5433, "parking_centro", "parking_centro_user", ADMIN);
+                "localhost", 5433, "parking_centro", "parking_centro_app", ADMIN);
     }
 
     @Test

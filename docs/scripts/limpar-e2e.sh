@@ -7,7 +7,8 @@
 # O que é "do teste" (a marca), e nada além disso:
 #   - no autenticador: as Empresas com slug e2e-* (com o histórico de status, os Vínculos e as Sessões delas)
 #     e os Usuários com e-mail @e2e.test (com as Sessões, os tíquetes de login e os links de senha deles);
-#   - no postgres-tenants: os bancos parking_e2e_* e os logins parking_e2e_*_user.
+#   - no postgres-tenants: os bancos parking_e2e_* e os papéis de cada um: parking_e2e_*_owner e parking_e2e_*_app
+#     (ADR 0021) e o parking_e2e_*_user das Empresas criadas antes dele.
 #
 # As travas:
 #   1. Só fala com os containers do docker-compose.yml (myparking-db-auth e myparking-db-tenants) no Docker desta
@@ -25,7 +26,7 @@ set -euo pipefail
 AUTH_CONTAINER=myparking-db-auth
 TENANTS_CONTAINER=myparking-db-tenants
 DB_NAME_REGEX='^parking_e2e_[a-z0-9_]{1,41}$'
-ROLE_NAME_REGEX='^parking_e2e_[a-z0-9_]{1,41}_user$'
+ROLE_NAME_REGEX='^parking_e2e_[a-z0-9_]{1,41}_(owner|app|user)$'
 
 if [ -n "${DOCKER_HOST:-}" ] && [[ ! "$DOCKER_HOST" =~ ^(unix|npipe):// ]]; then
   echo "DOCKER_HOST aponta para outra máquina ($DOCKER_HOST). Este script só limpa o dev local." >&2

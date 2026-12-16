@@ -35,7 +35,7 @@ O provisionamento, nesta ordem:
 1. Cria os dois papéis e concede os dois ao provisionador com `SET TRUE, INHERIT FALSE`.
 2. Cria o banco com `OWNER parking_<slug>_owner`, revoga tudo de `PUBLIC` e concede `CONNECT` ao `_app` **e ao provisionador** (Q26).
 3. Conectado ao banco da **Empresa**, como o dono (`SET ROLE`): `ALTER DEFAULT PRIVILEGES FOR ROLE <owner> IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO <app>`. Os privilégios padrão valem por banco e só para objetos futuros, por isso vêm antes da primeira migration.
-4. As migrations, pelo Flyway conectado como o provisionador, que assume o dono pelo *callback* `afterConnect` (o `initSql` está obsoleto e sai no Flyway 13).
+4. As migrations, pelo Flyway conectado como o provisionador, que assume o dono já na abertura da conexão: o parâmetro `options=-c role=<owner>` do driver (`TenantFlyway`). Na implementação (T1.2), ele foi preferido ao *callback* `afterConnect`, a outra forma citada na análise: vale para **toda** conexão que o Flyway abrir, e as notas da versão do Flyway registram um bug justamente com o `SET ROLE` feito num *callback*. O `initSql` está obsoleto e sai no Flyway 13.
 5. `REVOKE ALL ON flyway_schema_history FROM <app>` (o Flyway cria essa tabela como o dono, e ela herdaria o privilégio padrão) e `REVOKE INSERT, UPDATE, DELETE ON tenant_metadata FROM <app>`; a linha da `tenant_metadata` é gravada pelo dono.
 
 As migrations da subida usam o mesmo caminho (provisionador + `SET ROLE`). Um teste lê os privilégios do `_app` no catálogo e falha se ele tiver qualquer coisa além do combinado.

@@ -1,15 +1,15 @@
 package com.myparking.api.tenancy.migration;
 
 import com.myparking.api.platform.TenantConnectionView;
-import com.myparking.api.tenancy.crypto.CredentialCipher;
-import org.flywaydb.core.Flyway;
+import com.myparking.api.tenancy.TenantDatabaseNames;
+import com.myparking.api.tenancy.provisioning.TenantFlyway;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.springframework.stereotype.Component;
 
 /**
- * Aplica as migrations das Empresas ({@value #LOCATION}) no banco de UMA Empresa, conectado como o
- *  login dela (as tabelas continuam com ela como dona), na subida (T3.4). O provisionamento usa a
- * mesma pasta.
+ * Aplica as migrations das Empresas no banco de UMA Empresa, na subida (T3.4 do plano 001). Desde o
+ * ADR 0021, como o papel DONO, pelo provisionador ({@link TenantFlyway}): o login da Empresa guardado no
+ * cadastro é o da aplicação, que não cria nem altera tabelas.
  *
  * <p>Conexão direta, sem pool e sem a verificação de integridade (decisão b da T3.4): a migration só
  * mexe na estrutura, que é a mesma em todas as Empresas; não serve dados. Se um dia houver migration
@@ -26,29 +26,22 @@ import org.springframework.stereotype.Component;
 @Component
 public class TenantMigrator {
 
-    /** A pasta das migrations das Empresas. O Flyway automático do Boot só lê a do autenticador. */
-    public static final String LOCATION = "classpath:db/migration/tenant";
-
     /** O que aconteceu num banco: quantas migrations rodaram agora e em que versão ele ficou. */
     public record Result(int executed, String version) {
     }
 
-    private final CredentialCipher cipher;
+    private final TenantFlyway flyway;
 
-    public TenantMigrator(CredentialCipher cipher) {
-        this.cipher = cipher;
+    public TenantMigrator(TenantFlyway flyway) {
+        this.flyway = flyway;
     }
 
     public Result migrate(TenantConnectionView tenant) {
-        String password = cipher.decrypt(tenant.dbPasswordEncrypted(), tenant.slug());
-        MigrateResult result = Flyway.configure()
-                // connectTimeout: banco fora do ar falha em 10 s, sem pendurar a subida.
-                // Sem socketTimeout: uma migration longa não pode ser cortada no meio.
-                .dataSource(tenant.jdbcUrl() + "?ApplicationName=myparking-migration&connectTimeout=10",
-                        tenant.dbUsername(), password)
-                .locations(LOCATION)
-                .load()
-                .migrate();
+        // connectTimeout: banco fora do ar falha em 10 s, sem pendurar a subida.
+        // Sem socketTimeout: uma migration longa não pode ser cortada no meio.
+        MigrateResult result = flyway.migrate(
+                tenant.jdbcUrl() + "?ApplicationName=myparking-migration&connectTimeout=10",
+                TenantDatabaseNames.fromSlug(tenant.slug()));
         String version = result.targetSchemaVersion != null ? result.targetSchemaVersion : result.initialSchemaVersion;
         return new Result(result.migrationsExecuted, version);
     }

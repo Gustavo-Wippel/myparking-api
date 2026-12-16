@@ -235,7 +235,7 @@ public class TenantProvisioningService {
 
         TenantDatabaseNames names = TenantDatabaseNames.fromSlug(request.slug());
         Tenant tenant = new Tenant(request.slug(), request.name(), request.cnpj(),
-                provisioning.host(), provisioning.port(), names.databaseName(), names.username(), createdBy);
+                provisioning.host(), provisioning.port(), names.databaseName(), names.appLogin(), createdBy);
         try {
             // saveAndFlush: o INSERT sai AGORA, dentro deste try. Com save, ele sairia só no
             // commit, já fora daqui, e a violação escaparia da tradução abaixo.

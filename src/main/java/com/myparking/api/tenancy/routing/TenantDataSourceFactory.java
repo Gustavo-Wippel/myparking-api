@@ -1,6 +1,7 @@
 package com.myparking.api.tenancy.routing;
 
 import com.myparking.api.platform.TenantConnectionView;
+import com.myparking.api.tenancy.TenancySettings;
 import com.myparking.api.tenancy.TenantAvailability;
 import com.myparking.api.tenancy.TenantRegistry;
 import com.myparking.api.tenancy.TenantUnavailableException;
@@ -9,6 +10,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
@@ -17,14 +19,16 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * Cria o pool de conexões (HikariCP) do banco de UMA Empresa, com os dados do cadastro (T3.3).
  *
  * <p>Valores escolhidos com o Gustavo:
  * <ul>
- *   <li>no máximo {@value #MAX_POOL_SIZE} conexões: abaixo do {@code CONNECTION LIMIT 10} do login
- *       (P1), com folga para o Flyway (T3.4) e um {@code psql} de emergência;</li>
+ *   <li>no máximo {@value #MAX_POOL_SIZE} conexões por instância: o {@code CONNECTION LIMIT} do login da
+ *       aplicação é {@code N instâncias × pool + folga} ({@link TenancySettings}, ADR 0022);</li>
  *   <li>mínimo de 0 paradas e fechamento depois de 2 minutos sem uso: uma Empresa sem movimento não
  *       ocupa conexão no servidor;</li>
  *   <li>espera de 5 segundos por uma conexão: um banco fora do ar não pendura a requisição pelos
@@ -35,10 +39,10 @@ import java.time.Duration;
  * pool, confere de quem é o banco ({@link #verifyIntegrity}, T3.3b).
  */
 @Component
-public class TenantDataSourceFactory {
+public class TenantDataSourceFactory implements DisposableBean {
 
-    static final int MAX_POOL_SIZE = 5;
-    static final Duration IDLE_TIMEOUT = Duration.ofMinutes(2);
+    static final int MAX_POOL_SIZE = TenancySettings.POOL_SIZE;
+    static final Duration IDLE_TIMEOUT = TenancySettings.CONNECTION_IDLE_TIMEOUT;
     static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(5);
 
     private static final Logger log = LoggerFactory.getLogger(TenantDataSourceFactory.class);
@@ -47,11 +51,33 @@ public class TenantDataSourceFactory {
     private final CredentialCipher cipher;
     private final TenantAvailability availability;
 
+    /**
+     * A thread de manutenção compartilhada (ADR 0022). Sem ela, cada {@code HikariDataSource} cria a sua
+     * ({@code ScheduledThreadPoolExecutor} de 1 thread): N Empresas acessadas, N threads. Uma thread dá conta
+     * de todos: a cada 30 s, cada pool só confere as conexões paradas. Daemon: não segura a JVM ao parar.
+     */
+    private final ScheduledExecutorService housekeeping = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().name("tenant-pools-housekeeper").daemon().factory());
+
     public TenantDataSourceFactory(TenantRegistry registry, CredentialCipher cipher,
                                    TenantAvailability availability) {
         this.registry = registry;
         this.cipher = cipher;
         this.availability = availability;
+    }
+
+    /** A mesma thread agenda as novas tentativas de fechar um pool despejado ainda em uso. */
+    ScheduledExecutorService housekeeping() {
+        return housekeeping;
+    }
+
+    /**
+     * O Spring destrói antes quem depende desta fábrica (o {@link TenantRoutingDataSource}, que fecha os
+     * pools); só depois a thread de manutenção é desligada.
+     */
+    @Override
+    public void destroy() {
+        housekeeping.shutdownNow();
     }
 
     /**
@@ -75,6 +101,9 @@ public class TenantDataSourceFactory {
         config.setMinimumIdle(0);
         config.setIdleTimeout(IDLE_TIMEOUT.toMillis());
         config.setConnectionTimeout(CONNECTION_TIMEOUT.toMillis());
+        // Uma thread de manutenção para TODOS os pools (ADR 0022), em vez de uma por Empresa. O Hikari
+        // não desliga um executor que ele não criou: quem desliga é o destroy() desta fábrica.
+        config.setScheduledExecutor(housekeeping);
 
         HikariDataSource pool = new HikariDataSource(config);
         try {

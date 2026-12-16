@@ -103,6 +103,14 @@ myparking:
     # Uma Empresa em PROVISIONING sem mudança há mais tempo que isto é dada como interrompida
     # e o reprocess a aceita (T2.6). Mínimo: 5 minutos (a API não sobe com menos).
     stale-after: 10m
+  tenancy:
+    # Quantas instâncias da API rodam ao mesmo tempo (ADR 0022). O CONNECTION LIMIT do login de cada
+    # Empresa é instâncias × 5 (o pool) + 2 (folga): o limite é do servidor e soma todas as instâncias.
+    # Mudou? Reinicie: a subida reaplica o limite em todas as Empresas provisionadas. De 1 a 50.
+    instances: ${MYPARKING_TENANCY_INSTANCES:1}
+    # O pool de uma Empresa sem nenhuma requisição por este tempo é fechado e sai da memória (só sem
+    # conexão em uso). Precisa ser maior que os 2 min em que o Hikari fecha as conexões paradas.
+    pool-idle-expiry: 10m
 
 logging:
   structured:

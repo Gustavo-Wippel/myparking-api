@@ -47,6 +47,12 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID>, JpaSpecif
     List<TenantConnectionView> findConnectionViewsByStatusOrderBySlug(TenantStatus status);
 
     /**
+     * As Empresas que já têm banco (a senha só existe depois do provisionamento), em qualquer status:
+     * ACTIVE e SUSPENDED. A subida reaplica nelas o limite de conexões (ADR 0022).
+     */
+    List<TenantConnectionView> findConnectionViewsByDbPasswordEncryptedIsNotNullOrderBySlug();
+
+    /**
      * A Empresa já com o histórico carregado, num único {@code select ... left join}. O histórico
      * é LAZY e o open-in-view está desligado: sem o {@code @EntityGraph}, ler o histórico depois
      * que a transação terminou lança {@code LazyInitializationException}. O texto entre "find" e
