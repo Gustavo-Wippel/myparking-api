@@ -68,6 +68,11 @@ _No código_: `OPERATOR`
 _Evitar_: auditor, parceiro
 _No código_: `CONSULTANT`
 
+**Equipe**:
+Os **Usuários** que têm ou tiveram **Vínculo** com uma **Empresa**, como aparecem para o **Gestor**: os ativos e os desligados, e o **Admin da plataforma**, se ele já entrou nela.
+_Evitar_: funcionários, time
+_No código_: `TeamController`, `/users`
+
 **Cliente**:
 Pessoa que paga pelo uso do estacionamento. Não tem login no sistema.
 _Evitar_: motorista, usuário, consumidor

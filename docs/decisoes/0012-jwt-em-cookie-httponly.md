@@ -30,7 +30,7 @@ Escolhida: **opção 2**.
   - Um XSS ainda age enquanto a página está aberta (só não leva o token). Mitigação: escapar o que se exibe; a revogação imediata limita o estrago.
   - CSRF passa a existir. Mitigação: `SameSite=Strict` e o token CSRF.
   - Testar com `curl` fica mais trabalhoso (login, guardar o cookie e mandar o token CSRF). O plano entrega um script de exemplo.
-  - O front precisa de CORS com credenciais, se estiver em outra porta no `dev`.
+  - O front precisa de CORS com credenciais, se estiver em outra porta no `dev`. (Resolvido pela [0017](0017-front-e-api-na-mesma-origem.md): front e API na mesma origem, sem CORS.)
 
 ## Prós e contras das opções
 ### Header Authorization: Bearer
