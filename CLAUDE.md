@@ -45,7 +45,8 @@ Atenção: `npx skills update` sobrescreve as adaptações locais (`wait-what`, 
 - Java 21, Spring Boot 4, Maven, Spring Data JPA (Hibernate), PostgreSQL 17 via Docker Compose.
 - Multi-tenant com **banco por tenant**, em dois servidores:
   - `postgres-auth` (porta 5432): banco `autenticador` (usuários e cadastro de tenants com os dados de conexão de cada um).
-  - `postgres-tenants` (porta 5433): um banco por cliente (`tenant_*`).
+  - `postgres-tenants` (porta 5433): um banco por cliente (`parking_<slug>`), com dois papéis por Empresa (ADR 0021): `parking_<slug>_owner` (sem login, dono das tabelas; as migrations rodam como ele, pelo provisionador com `SET ROLE`) e `parking_<slug>_app` (o login do pool, só `SELECT/INSERT/UPDATE/DELETE`).
+- Pools das Empresas num cache do Caffeine com despejo, e `CONNECTION LIMIT` = instâncias × 5 + 2 (`myparking.tenancy.instances`, ADR 0022).
 - Autenticação (plano 003): login com e-mail e senha, JWT num cookie `HttpOnly` e Sessão no banco; a **Empresa** da requisição vem só do JWT (nenhum header a escolhe). No `dev`, use a API pelo `curl` com `docs/scripts/login.sh`; os Gestores das Empresas de demonstração recebem o Convite no Mailpit (`localhost:8025`).
 - Pacotes organizados por feature: `platform` (cadastro de Empresas, no autenticador), `tenancy` (roteamento e provisionamento por Empresa), `tenant` (o que vive no banco de cada Empresa: `unit`, `pricing`, `stay`), `vehicle` (Catálogo de veículos) e `shared`.
 - Marcas e modelos de veículos vêm de dados próprios (`src/main/resources/vehicle-catalog.json`, carregado em memória), sem API externa.

@@ -268,11 +268,14 @@ Na entrevista, a Q9 aceitou "a consulta da **Unidade** devolve a **Capacidade** 
 
 ## 9. Impacto no front
 
-Registrado para o plano do front, quando o backend deste ciclo estiver pronto (sem mexer no plano 004 agora):
+Registrado para o plano do front (sem mexer no plano 004 agora). Contrato final, como o backend ficou no plano 005:
 
-- **Cadastro e edição da Unidade:** campos de **Capacidade** de carro e de moto (obrigatórios) e da **Política de lotação**; a mensagem do `409` ao diminuir abaixo da **Ocupação**.
-- **Tela inicial:** o contador de **Vagas** por **Unidade** (nome, endereço, carro e moto), com "lotada" e o excedente quando `overCapacityAllowed` e a **Ocupação** passar da **Capacidade**.
-- **Check-in:** a mensagem do `409 UNIT_FULL`.
+- **Cadastro e edição da Unidade** (`POST /units`, `PUT /units/{id}`), **quebra o front de hoje**: o corpo passa a exigir `"capacity": {"car": 0..9999, "motorcycle": 0..9999}`; sem ele, `400` ("Capacidade é obrigatória"). `"overCapacityAllowed"` é opcional (ausente = `false`, recusar). A resposta (e o `GET /units` e `GET /units/{id}`) traz `capacity` e `overCapacityAllowed`.
+  - Diminuir abaixo da **Ocupação**: `409 CAPACITY_BELOW_OCCUPANCY` ("A Capacidade para carros não pode ser 6: há 7 Vagas ocupadas.").
+- **Tela inicial:** `GET /units/occupancy`, todos os **Perfis** (o **Operador** só vê as **Unidades** dele):
+  `[{"id":1,"name":"Centro","address":"Rua XV, 100","overCapacityAllowed":true,"car":{"capacity":40,"occupancy":43,"available":0},"motorcycle":{"capacity":10,"occupancy":2,"available":8}}]`.
+  "Lotada" quando `available == 0`; o excedente é `occupancy - capacity` quando positivo.
+- **Check-in:** `409 UNIT_FULL` ("A Unidade está lotada para carros: 40 de 40 Vagas ocupadas."); `409 UNIT_BUSY` (raro: trava ocupada por mais de 3 s, tentar de novo).
 
 ## 10. Perguntas em aberto
 

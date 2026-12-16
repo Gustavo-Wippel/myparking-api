@@ -79,6 +79,32 @@ Plano 004, T7.2. **Status:** rascunho, à espera do ensaio do Gustavo.
 - **Mostre:** o Gestor vai para o login com "Esta Empresa está suspensa.", e a Sessão dele foi encerrada (RN-07). Reative a Empresa na janela do Admin, e o Gestor entra de novo.
 - **Objetivo:** arquitetura multi-tenant. O status da Empresa é conferido em toda requisição, e não só no login.
 
+### 10. Os bastidores do backend (plano 005)
+Dois experimentos sem tela, no terminal livre. Servem para as perguntas de arquitetura e de segurança.
+
+**O login da aplicação não consegue `DROP TABLE`** (ADR 0021):
+- **Faça:** entre no banco da demo-a como superusuário e assuma o login da aplicação. O `SET ROLE` faz o Postgres conferir os privilégios dele, e não os do superusuário:
+  ```bash
+  docker exec -it myparking-db-tenants psql -U tenants_admin -d parking_demo_a
+  ```
+  ```sql
+  SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public';  -- tudo do parking_demo_a_owner
+  SET ROLE parking_demo_a_app;
+  SELECT count(*) FROM unit;   -- funciona: a aplicação lê e grava dados
+  DROP TABLE stay;             -- ERROR: must be owner of table stay (42501)
+  DELETE FROM flyway_schema_history;  -- ERROR: permission denied (42501)
+  ```
+- **Mostre:** o pool da API usa o `_app`, que só tem `SELECT/INSERT/UPDATE/DELETE`. O dono (`_owner`) não tem login; as migrations rodam como o provisionador, que assume o dono com `SET ROLE` (o `options=-c role=...` do driver). Um SQL injection no pool não apaga tabela. O `TenantPrivilegesIT` prova o mesmo lendo o catálogo.
+- **Objetivo:** segurança (menor privilégio) e arquitetura.
+
+**Três instâncias e o `CONNECTION LIMIT`** (ADR 0022):
+- **Faça:** `./mvnw verify -Dit.test=ConnectionLimitIT`, ou ao vivo: no `.env`, `MYPARKING_TENANCY_INSTANCES=3`, e três `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=808X` (8080, 8081, 8082). Na subida, o log mostra o limite reaplicado em todas as Empresas.
+  ```sql
+  SELECT rolname, rolconnlimit FROM pg_roles WHERE rolname LIKE 'parking_%_app';  -- 17 = 3 × 5 + 2
+  ```
+- **Mostre:** o limite é do servidor e soma as instâncias; o pool é de cada uma. Com o limite antigo (10), a terceira instância recebia `53300 too many connections for role`. Com N = 3, cabem as três, com folga de 2 para um `psql` de emergência.
+- **Objetivo:** arquitetura multi-tenant em produção (escala horizontal).
+
 ## Depois do ensaio
 - **Faça:** rode `npm run e2e` no `myparking-web`, no mesmo `dev`.
 - **Mostre:** os 23 testes passam, e o cleanup apaga só o que tem a marca `e2e`, sem tocar na Empresa do ensaio nem nas demos.
