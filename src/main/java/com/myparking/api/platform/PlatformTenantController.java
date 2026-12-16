@@ -10,6 +10,7 @@ import com.myparking.api.platform.dto.TenantDetailResponse;
 import com.myparking.api.platform.dto.TenantResponse;
 import com.myparking.api.tenant.user.TenantRole;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -74,19 +75,28 @@ public class PlatformTenantController {
     }
 
     /**
-     * Lista paginada: {@code ?page=0&size=20&sort=name,asc&status=FAILED}. O Spring monta o
+     * Lista paginada: {@code ?page=0&size=20&sort=name,asc&status=FAILED&q=demo}. O Spring monta o
      * {@link Pageable} a partir de page, size e sort; sem eles, valem os padrões abaixo. Um
      * {@code size} acima de {@code spring.data.web.pageable.max-page-size} é reduzido ao teto.
      *
      * <p>{@link PagedModel} em vez de {@code Page}: o {@code Page} serializado direto expõe a
      * estrutura interna do Spring (pageable, sort, first, last...), que pode mudar entre versões.
      * O PagedModel é o formato estável: {@code content} e {@code page}.
+     *
+     * <p>{@code q}, a busca (plano 004, T1.4): no nome, no slug e, com um número, no CNPJ
+     * ({@link TenantSpecifications#matches}). O {@code @Size} num {@code @RequestParam} liga a validação de método
+     * embutida no Spring MVC (6.1+): um {@code q} longo demais vira {@code 400} antes de chegar ao banco. Só o Admin
+     * chega aqui: a regra por URL do {@code SecurityConfig} recusa os outros antes, com {@code 403}.
      */
     @GetMapping
     public PagedModel<TenantResponse> list(
             @RequestParam(required = false) TenantStatus status,
+            @RequestParam(required = false)
+            @Size(max = TenantSpecifications.MAX_QUERY_LENGTH,
+                    message = "Busca deve ter no máximo " + TenantSpecifications.MAX_QUERY_LENGTH + " caracteres")
+            String q,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        return new PagedModel<>(queryService.list(status, pageable).map(TenantResponse::from));
+        return new PagedModel<>(queryService.list(status, q, pageable).map(TenantResponse::from));
     }
 
     /**

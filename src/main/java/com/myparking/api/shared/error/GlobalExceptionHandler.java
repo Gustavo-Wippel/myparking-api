@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
@@ -64,6 +65,28 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .toList();
 
         ProblemDetail body = ProblemDetail.forStatusAndDetail(status, "A requisição tem campos inválidos.");
+        body.setProperty(CODE, "VALIDATION_ERROR");
+        body.setProperty(ERRORS, errors);
+        return handleExceptionInternal(ex, body, headers, status, request);
+    }
+
+    /**
+     * Uma restrição do Bean Validation num parâmetro do método ({@code @Size} num {@code @RequestParam}, por
+     * exemplo o {@code q} da lista de Empresas) falhou. Desde o Spring 6.1, o Spring MVC valida esses parâmetros
+     * sozinho e lança {@link HandlerMethodValidationException}; sem este tratamento, a resposta seria o 400 padrão,
+     * sem o {@code code} e sem os campos. O mesmo formato da validação do corpo, com o nome do parâmetro.
+     */
+    @Override
+    protected ResponseEntity<Object> handleHandlerMethodValidationException(HandlerMethodValidationException ex,
+                                                                            HttpHeaders headers,
+                                                                            HttpStatusCode status,
+                                                                            WebRequest request) {
+        List<FieldViolation> errors = ex.getParameterValidationResults().stream()
+                .flatMap(result -> result.getResolvableErrors().stream()
+                        .map(error -> new FieldViolation(result.getMethodParameter().getParameterName(),
+                                error.getDefaultMessage())))
+                .toList();
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(status, "A requisição tem parâmetros inválidos.");
         body.setProperty(CODE, "VALIDATION_ERROR");
         body.setProperty(ERRORS, errors);
         return handleExceptionInternal(ex, body, headers, status, request);
