@@ -7,12 +7,16 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
+import java.util.Base64;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -80,7 +84,7 @@ class TenantIsolationIT extends AbstractIntegrationTest {
         String before = call(HttpMethod.GET, "/platform/test/tenant-context", null, null).body();
 
         assertThat(call(HttpMethod.GET, "/tenant/info", "iso-a", null).status()).isEqualTo(200);
-        Reply withoutTenant = call(HttpMethod.GET, "/tenant/info", null, null);
+        Reply withoutTenant = call(HttpMethod.GET, "/tenant/info", null, null, platformSession());
         String after = call(HttpMethod.GET, "/platform/test/tenant-context", null, null).body();
 
         assertThat(withoutTenant.status()).isEqualTo(400);
@@ -210,6 +214,99 @@ class TenantIsolationIT extends AbstractIntegrationTest {
         assertThat(closed.status()).isEqualTo(200);
         assertThat(closed.body()).contains("\"licensePlate\":\"ISO1A11\"").doesNotContain("\"amount\":null");
         assertThat(ofB.body()).contains("\"licensePlate\":\"ISO1B22\"", "\"checkOutAt\":null", "\"amount\":null");
+    }
+
+    // ---- O isolamento com o token (plano 003, T6.3; ADR 0011): a Empresa vem só da claim assinada. ----
+
+    /**
+     * O header antigo, mandado de propósito, não muda nada: a Empresa é a da Sessão. Se o resolver voltasse a
+     * ler o header (a mutação da T6.3), este teste falharia.
+     */
+    @Test
+    void aSessionOfIsoAWithTheHeaderOfIsoBStaysInIsoA() {
+        Login managerOfA = login(managerEmail("iso-a"), MANAGER_PASSWORD);
+        Consumer<HttpHeaders> withHeaderOfB = headers -> {
+            managerOfA.headers().accept(headers);
+            headers.set("X-Tenant-ID", "iso-b");
+        };
+
+        assertThat(call(HttpMethod.GET, "/tenant/info", null, null, withHeaderOfB).body())
+                .contains("\"tenantSlug\":\"iso-a\"");
+        assertThat(call(HttpMethod.GET, "/units", null, null, withHeaderOfB).body())
+                .contains("\"name\":\"Centro\"").doesNotContain("\"name\":\"Norte\"");
+        Reply written = call(HttpMethod.POST, "/units", null, unit("Escrita com header da B", "Rua C, 3"), withHeaderOfB);
+        assertThat(written.status()).isEqualTo(201);
+        assertThat(call(HttpMethod.GET, "/units", "iso-b", null).body())
+                .as("nada foi gravado na iso-b").doesNotContain("Escrita com header da B");
+    }
+
+    /**
+     * Um JWT da iso-a com a claim {@code tenant} trocada para iso-b, mantendo a assinatura original (o ataque
+     * de adulteração de claim do OWASP WSTG): a assinatura não confere mais, e a resposta é {@code 401}.
+     */
+    @Test
+    void aTokenOfIsoAWithTheTenantClaimChangedToIsoBIsRefused() {
+        String cookie = login(managerEmail("iso-a"), MANAGER_PASSWORD).sessionCookie();
+        String[] parts = cookie.substring(cookie.indexOf('=') + 1).split("\\.");
+        String payload = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
+        String forgedPayload = payload.replace("\"tenant\":\"iso-a\"", "\"tenant\":\"iso-b\"");
+        assertThat(forgedPayload).as("a claim existe e foi trocada").isNotEqualTo(payload);
+        String forged = "__Host-session=" + parts[0] + "."
+                + Base64.getUrlEncoder().withoutPadding().encodeToString(forgedPayload.getBytes(StandardCharsets.UTF_8))
+                + "." + parts[2];
+
+        Reply reply = call(HttpMethod.GET, "/units", null, null, withCookie(forged));
+
+        assertThat(reply.status()).isEqualTo(401);
+        assertThat(reply.body()).doesNotContain("Norte");
+    }
+
+    /** O Gestor da iso-a não alcança os Usuários da iso-b: o id de lá é, aqui, um Usuário que não existe. */
+    @Test
+    void aManagerOfIsoACannotReachTheUsersOfIsoB() {
+        String email = "operador-b-" + System.nanoTime() + "@iso.test";
+        Reply created = call(HttpMethod.POST, "/users", "iso-b",
+                "{\"name\":\"Operador da B\",\"email\":\"%s\",\"role\":\"OPERATOR\"}".formatted(email));
+        assertThat(created.status()).isEqualTo(201);
+        String idInB = firstMatch(created.body(), "\"id\":\"([^\"]+)\"");
+
+        Reply[] attempts = {
+                call(HttpMethod.POST, "/users/" + idInB + "/invitation", "iso-a", null),
+                call(HttpMethod.PUT, "/users/" + idInB + "/role", "iso-a", "{\"role\":\"CONSULTANT\"}"),
+                call(HttpMethod.PUT, "/users/" + idInB + "/units", "iso-a", "{\"unitIds\":[]}"),
+                call(HttpMethod.DELETE, "/users/" + idInB + "/membership", "iso-a", null)};
+
+        for (Reply attempt : attempts) {
+            assertThat(attempt.status()).isEqualTo(404);
+            assertThat(attempt.body()).contains("USER_NOT_FOUND");
+        }
+        assertThat(call(HttpMethod.GET, "/users", "iso-a", null).body()).doesNotContain(email);
+        assertThat(call(HttpMethod.GET, "/users", "iso-b", null).body()).as("na iso-b, nada mudou")
+                .containsPattern(Pattern.quote(email) + "\",\"role\":\"OPERATOR\",\"active\":true");
+    }
+
+    /** O Consultor com as duas Empresas só enxerga a da Sessão; a outra exige um novo login (RN-06). */
+    @Test
+    void aConsultantWithBothTenantsOnlySeesTheTenantOfTheSession() {
+        String email = "consultor-iso-" + System.nanoTime() + "@iso.test";
+        String password = "Senha Do Consultor 2026!";
+        assertThat(call(HttpMethod.POST, "/users", "iso-a",
+                "{\"name\":\"Consultor\",\"email\":\"%s\",\"role\":\"CONSULTANT\"}".formatted(email)).status()).isEqualTo(201);
+        String token = firstMatch(lastMailTo(email), "#token=([A-Za-z0-9_-]{43})");
+        assertThat(call(HttpMethod.POST, "/auth/password-reset/confirm", null,
+                "{\"token\":\"%s\",\"password\":\"%s\"}".formatted(token, password)).status()).isEqualTo(204);
+        assertThat(call(HttpMethod.POST, "/users", "iso-b",
+                "{\"name\":\"Consultor\",\"email\":\"%s\",\"role\":\"CONSULTANT\"}".formatted(email)).status()).isEqualTo(201);
+
+        Login inA = login(email, password, "iso-a");
+        Login inB = login(email, password, "iso-b");
+
+        assertThat(call(HttpMethod.GET, "/tenant/info", null, null, inA.headers()).body()).contains("\"tenantSlug\":\"iso-a\"");
+        assertThat(call(HttpMethod.GET, "/units", null, null, inA.headers()).body())
+                .contains("\"name\":\"Centro\"").doesNotContain("\"name\":\"Norte\"");
+        assertThat(call(HttpMethod.GET, "/tenant/info", null, null, inB.headers()).body()).contains("\"tenantSlug\":\"iso-b\"");
+        assertThat(call(HttpMethod.GET, "/units", null, null, inB.headers()).body())
+                .contains("\"name\":\"Norte\"").doesNotContain("\"name\":\"Centro\"");
     }
 
     private long createUnitWithTable(String tenant, String name) {

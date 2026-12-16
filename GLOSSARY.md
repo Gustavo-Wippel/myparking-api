@@ -24,12 +24,17 @@ _No código_: `Unit`
 ## Pessoas
 
 **Usuário**:
-Uma pessoa que acessa o sistema com login, atuando em nome de uma **Empresa** (ou da plataforma, no caso do **Admin da plataforma**).
+Uma pessoa que acessa o sistema com login, atuando em nome de uma **Empresa** (ou da plataforma, no caso do **Admin da plataforma**). É identificada pelo e-mail, único na plataforma inteira: a mesma pessoa não tem dois **Usuários**.
 _Evitar_: conta, login
 _No código_: `User`
 
+**Sessão**:
+O período em que um **Usuário** fica autenticado, do login até o logout ou a expiração. Uma **Sessão** vale para uma **Empresa** só: o **Consultor** escolhe, ao entrar, em qual das suas **Empresas** vai atuar, e trocar de **Empresa** exige um novo login, com a senha. Revogar o **Vínculo** encerra na hora as **Sessões** daquela **Empresa**.
+_Evitar_: login (para o período), acesso; e nunca no sentido de **Estadia**
+_No código_: `Session`
+
 **Admin da plataforma**:
-**Usuário** da equipe do MyParking que cadastra, suspende e reativa **Empresas**. Não pertence a nenhuma **Empresa** e não acessa os dados operacionais delas.
+**Usuário** da equipe do MyParking que cadastra, suspende e reativa **Empresas** e cadastra o primeiro **Gestor** de cada uma. Não tem **Vínculo** com nenhuma **Empresa**, mas pode entrar em qualquer uma com os poderes do **Gestor** (previsto em contrato); as ações dele ficam registradas como do **Admin**.
 _Evitar_: superusuário, root
 _No código_: `PLATFORM_ADMIN`
 
@@ -39,9 +44,14 @@ _Evitar_: cargo, função, permissão
 _No código_: `Role`
 
 **Vínculo**:
-A ligação entre um **Usuário** e uma **Empresa**, com um **Perfil**. O **Vínculo** de um **Consultor** só é concedido ou revogado pelo **Gestor** daquela **Empresa**.
+A ligação entre um **Usuário** e uma **Empresa**, com um **Perfil**. O **Gestor** recebe o **Vínculo** do **Admin da plataforma**, que também o revoga; os **Operadores** e os **Consultores**, do **Gestor** daquela **Empresa**, que também os revoga. O **Perfil** de um **Vínculo** pode mudar, e a mudança encerra as **Sessões** do **Usuário** naquela **Empresa**. Não existe "desativar **Usuário**": sem nenhum **Vínculo**, ele não entra.
 _Evitar_: associação, acesso, membro
 _No código_: `Membership`
+
+**Convite**:
+O e-mail que um **Usuário** novo recebe ao ser cadastrado, com um link para ele mesmo definir a sua senha. Ninguém define a senha de outra pessoa.
+_Evitar_: senha provisória, senha padrão, ativação
+_No código_: `Invitation`
 
 **Gestor**:
 **Usuário** que administra uma **Empresa** (seus **Usuários**, preços e relatórios) e acessa todas as **Unidades** dela.
@@ -87,7 +97,7 @@ _Evitar_: saída, baixa, fechamento de ticket
 
 **Estadia**:
 O período em que um veículo fica numa **Unidade**, do **Check-in** ao **Checkout**. Enquanto não há **Checkout**, a **Estadia** está em aberto.
-_Evitar_: sessão, permanência, ticket, pátio (para os veículos que estão lá dentro)
+_Evitar_: sessão (que é a do **Usuário** autenticado), permanência, ticket, pátio (para os veículos que estão lá dentro)
 _No código_: `Stay`
 
 **Tabela de preços**:

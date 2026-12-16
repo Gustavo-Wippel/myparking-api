@@ -54,11 +54,17 @@ public class TenantStatusHistory {
     @Column(name = "changed_at", nullable = false, updatable = false)
     private Instant changedAt;
 
+    /** Quem pediu a mudança (RF-13 da análise 003); nulo quando foi a própria API. */
+    @Column(name = "changed_by", updatable = false)
+    private UUID changedBy;
+
     /** Exigido pelo JPA (o Hibernate instancia via reflexão ao ler do banco). Não use. */
     protected TenantStatusHistory() {
     }
 
-    TenantStatusHistory(Tenant tenant, TenantStatus previousStatus, TenantStatus newStatus, String reason) {
+    TenantStatusHistory(Tenant tenant, TenantStatus previousStatus, TenantStatus newStatus, String reason,
+                        UUID changedBy) {
+        this.changedBy = changedBy;
         this.tenant = tenant;
         this.previousStatus = previousStatus;
         this.newStatus = newStatus;
@@ -83,5 +89,9 @@ public class TenantStatusHistory {
 
     public Instant getChangedAt() {
         return changedAt;
+    }
+
+    public UUID getChangedBy() {
+        return changedBy;
     }
 }

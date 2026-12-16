@@ -1,5 +1,8 @@
 package com.myparking.api.vehicle;
 
+import com.myparking.api.shared.security.Permissions;
+import org.springframework.security.access.prepost.PreAuthorize;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -14,6 +17,7 @@ import java.util.List;
  * seja o mesmo para todas: o front sempre manda o header, e o filtro não ganha uma exceção nova.
  */
 @RestController
+@PreAuthorize(Permissions.MANAGER) // seguro por padrão: as leituras ampliam no método (RN-14)
 @RequestMapping("/vehicle-catalog")
 class VehicleCatalogController {
 
@@ -23,6 +27,7 @@ class VehicleCatalogController {
         this.catalog = catalog;
     }
 
+    @PreAuthorize(Permissions.TENANT_MEMBER)
     @GetMapping
     VehicleCatalogResponse list() {
         return new VehicleCatalogResponse(catalog.brands());

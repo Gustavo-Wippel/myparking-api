@@ -5,6 +5,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +28,15 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID> {
      * toda requisição de Empresa (sem cache, revisão da D10): é uma consulta pelo índice único do slug.
      */
     Optional<TenantStatusView> findStatusViewBySlug(String slug);
+
+    /** As Empresas de uma lista de ids (os Vínculos de um Usuário), em ordem de nome (login, T4.1). */
+    List<TenantOptionView> findOptionViewsByIdInOrderByName(Collection<UUID> ids);
+
+    /** As Empresas num status, em ordem de nome: a escolha do Admin no login (T4.1). */
+    List<TenantOptionView> findOptionViewsByStatusOrderByName(TenantStatus status);
+
+    /** Uma Empresa para o segundo passo do login (T4.1). */
+    Optional<TenantOptionView> findOptionViewBySlug(String slug);
 
     /** Projeção para criar o pool de uma Empresa (T3.3): dados de conexão e a senha cifrada. */
     Optional<TenantConnectionView> findConnectionViewBySlug(String slug);
