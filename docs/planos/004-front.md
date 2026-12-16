@@ -270,6 +270,42 @@ Ao fim desta fase: o roteiro da apresentação está escrito, ensaiado e coberto
   - **Aceite:** o ensaio vai do `zerar-dev.sh` ao **Checkout** sem passos fora do roteiro; o `npm run e2e` passa no mesmo `dev`. (RF-09)
   - **Verificar:** o ensaio, feito pelo Gustavo
 
+## Fase 8: a Capacidade da Unidade nas telas [web] (2026-12-15)
+Ao fim desta fase: o front usa tudo o que o backend do plano 005 oferece (análise 005, seção 9).
+
+**Decisões do Gustavo (2026-12-15):**
+- **F8a, onde fica o contador de Vagas:** uma tela nova, **Início** (`/inicio`), a primeira do menu e a tela depois do login para o **Gestor**, o **Operador** e o **Consultor**, com um cartão por **Unidade** ao alcance. Opções que ficaram de fora: o topo da tela de **Estadias** (só a **Unidade** escolhida; o **Gestor** não entra lá) e as duas juntas (o dobro de tela). O Admin na Plataforma continua indo a Empresas.
+- **F8b, como mostrar a lotação:** as **Vagas** livres primeiro ("0 livres" em vermelho), com a **Ocupação** e o excedente em texto menor ("43 de 40 ocupadas · 3 acima"). A opção que ficou de fora: "43 / 40" com o selo "Lotada (+3)".
+
+- [x] **T8.1: Cadastro e edição da Unidade com Capacidade e Política**
+  - **O que:**
+    - os tipos `UnitResponse` (`capacity`, `overCapacityAllowed`), `UnitRequest` e `UnitOccupancyResponse`;
+    - no formulário: **Vagas de carro** e **Vagas de moto** (inteiros de 0 a 9.999, obrigatórios, com a mesma mensagem da API) e a **Política de lotação** num interruptor ("Permitir Check-in acima da Capacidade", desligado por padrão);
+    - na lista: a coluna "Vagas" com a **Capacidade** configurada ("40 carros · 10 motos");
+    - o `409 CAPACITY_BELOW_OCCUPANCY` aparece com a mensagem da API.
+  - **Arquivos:** `src/api/types.ts`, `src/pages/units/UnitsPage.tsx`, `e2e/units.spec.ts`, e os testes que criam **Unidades** pela API (`e2e/stays.spec.ts`, `e2e/proofs.spec.ts`)
+  - **Conceito:** a validação dupla (a tela ajuda, a API decide) com um campo numérico; por que a tela não confere a **Ocupação** antes de salvar (ela muda a cada **Check-in**; quem sabe é a API, com a trava).
+  - **Aceite:** o **Gestor** cria uma **Unidade** com **Capacidade** e **Política** e vê os valores na lista; diminuir abaixo da **Ocupação** mostra o erro da API. (RF-06 e RN-05 da análise 005)
+  - **Verificar:** `npm run e2e` (`units.spec.ts`)
+
+- [x] **T8.2: A tela Início, com as Vagas**
+  - **O que:** `GET /units/occupancy` num cartão por **Unidade** (nome e endereço), com carros e motos lado a lado: as **Vagas** livres em destaque, "N de M ocupadas" e, acima da **Capacidade**, "· K acima"; o selo "Lotada" quando livres = 0; a **Política** "aceita acima da Capacidade" quando ligada; um botão "Atualizar". A rota `/inicio` entra primeiro no menu dos três **Perfis** da **Empresa** e vira a tela depois do login.
+  - **Arquivos:** `src/pages/home/HomePage.tsx` (novo), `src/routes.ts`, `src/App.tsx`, `src/auth/session.tsx`, `e2e/home.spec.ts` (novo), `e2e/login.spec.ts`, `e2e/password.spec.ts`
+  - **Conceito:** configuração × estado vivo (D20 da análise 005); por que a tela não calcula `available` (a API manda pronto, sem negativo).
+  - **Aceite:** o **Operador** vê só as **Unidades** dele; uma **Unidade** com **Capacidade** 1 e um carro dentro mostra "0 livres" e "Lotada". (RF-08, RN-06 e RN-07 da análise 005)
+  - **Verificar:** `npm run e2e` (`home.spec.ts`, `login.spec.ts`)
+
+- [x] **T8.3: A lotação no Check-in**
+  - **O que:** o `409 UNIT_FULL` (e o raro `UNIT_BUSY`) aparece no formulário de **Check-in** com a mensagem da API, sem fechar o formulário; com a **Política** "permitir", o **Check-in** passa.
+  - **Arquivos:** `src/pages/stays/CheckInForm.tsx` (se precisar), `e2e/stays.spec.ts`
+  - **Conceito:** a regra fica na API, e a tela só mostra o `code`; o front nunca bloqueia o botão pela contagem que viu (ela pode estar velha).
+  - **Aceite:** com a **Unidade lotada** e a **Política** "recusar", o **Check-in** mostra "A Unidade está lotada para carros: 1 de 1 Vagas ocupadas."; com "permitir", passa. (RF-07, RN-03 da análise 005)
+  - **Verificar:** `npm run e2e` (`stays.spec.ts`)
+
+- [x] **T8.4: O design atualizado** [Claude Design]
+  - **O que:** a tela Início, os campos novos de Unidades e o erro de lotação no **Check-in**, no artefato de design (D12).
+  - **Aceite:** o design mostra o que o código faz.
+
 ## Para estudar (apresentação do PDI)
 Tópicos que o Gustavo marcou para estudar antes de apresentar.
 
@@ -302,6 +338,9 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
 | D12 | T2.1 |
 | D13 | T1.4, T5.1 |
 | D14 (ADR 0020) | T4.1 |
+| Análise 005: RF-06, RN-05 (Capacidade e Política) | T8.1 |
+| Análise 005: RF-08, RN-06, RN-07 (Vagas no Início) | T8.2 |
+| Análise 005: RF-07, RN-03 (Unidade lotada) | T8.3 |
 
 ## Registro de implementação
 (preenchido por /implementar: data, tarefa, resumo, commit)
@@ -415,3 +454,13 @@ Tópicos que o Gustavo marcou para estudar antes de apresentar.
   - **No front:** o `TenantForm` mostra o erro embaixo do Slug ou do CNPJ, com o código, como no design. O `platform.spec.ts` confere o campo marcado como inválido e o topo do modal sem alerta.
   - Verificado: `npm run e2e` com 23 testes passando, com a API do `dev` reiniciada no código novo.
   - **Achado no caminho [api, dev]:** cada e-mail passou a levar 18 s, e três testes do Mailpit estouraram o tempo. A causa estava na rede: o DNS reverso da máquina ficou lento, e o `InetAddress.getCanonicalHostName()` levou 9 s numa medição. O Jakarta Mail faz essa consulta duas vezes por e-mail: no EHLO e no `Message-ID` (pelo `InternetAddress.getLocalAddress`). Correção só no `application-dev.yaml`: `mail.smtp.localhost: localhost` e `mail.from` com o remetente. Cada envio caiu para uns 210 ms. Em produção, a configuração fica como está, porque o nome do EHLO conta para o servidor de e-mail aceitar a mensagem.
+- **2026-12-15, Fase 8 (T8.1 a T8.4; Gustavo escolheu F8a e F8b no mesmo dia):** o front usa tudo o que o plano 005 da API oferece.
+  - **T8.1:** o formulário da Unidade tem "Vagas de carro", "Vagas de moto" e o interruptor "Permitir Check-in acima da Capacidade". A tela confere o inteiro de 0 a 9.999 com as mensagens da API e manda `capacity: {car, motorcycle}`. Os erros de campo voltam como `capacity.car` e `capacity.motorcycle`, e o `Field` os acha pelo `name`. A lista ganhou a coluna "Vagas". A tela não confere a Ocupação: o `409 CAPACITY_BELOW_OCCUPANCY` vem da API e aparece no formulário, que fica aberto.
+  - **T8.2:** `src/pages/home/HomePage.tsx`, em `/inicio`. É a primeira do menu e a tela depois do login para o Gestor, o Operador e o Consultor (`homeOf` agora é sempre o primeiro do menu). Cada Unidade é um cartão (`role="region"`) com Carros e Motos lado a lado. "Não recebe motos" aparece quando a Capacidade é 0 e não há ninguém dentro, para não mostrar um "0 livres" vermelho falso.
+  - **T8.3:** o `CheckInForm` não mudou. Ele já mostrava o `detail` e o `Código:` de qualquer erro sem campo, e não fechava. O teste novo prova o `UNIT_FULL` e a Política "permitir".
+  - **T8.4:** o design ganhou o quadro Início (com Tweaks de Perfil e da lista vazia) e o Início de cada Perfil. A barra de cima passou a ter o Início no menu, e o login e a escolha da Empresa levam a ele. Nas Unidades entraram os campos, o interruptor, a coluna e o Tweak "capacidade abaixo da Ocupação"; no Check-in, o Tweak "Unidade lotada".
+  - **Testes:** `e2e/home.spec.ts` (novo): o Início lotado, o 409 da Capacidade, o `UNIT_FULL` e o excedente com "permitir", e o Operador sem a Unidade que não é dele. Também foram atualizados o `units.spec.ts` (Vagas e validação), as Unidades criadas pela API (com `capacity`) e as URLs depois do login (`/inicio`).
+  - **Achados nos testes:**
+    - `getByLabel('Cidade')` também achava o interruptor, porque "Capa**cidade**" contém "cidade"; o teste agora usa o `textbox` pelo nome.
+    - `getByRole('dialog')` achava duas coisas: o modal e a lista de Modelo, que ainda estava fechando. O teste agora procura o dialog pelo nome "Check-in".
+  - Verificado: `npm run typecheck`, `npm test` (10), `npm run build` e `npm run e2e` com 25 testes passando, duas vezes seguidas, na API do `dev` com o código do plano 005.
