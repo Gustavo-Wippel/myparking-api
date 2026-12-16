@@ -72,7 +72,7 @@ class AuthorizationMatrixIT extends AbstractIntegrationTest {
         createTenant("Matriz", MATRIX, "35735735000148");
         createTenant("Matriz Reserva", SPARE, "46846846000148");
         unit = numericId(manager(HttpMethod.POST, "/units",
-                "{\"name\":\"Unidade da matriz\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\"}"));
+                "{\"name\":\"Unidade da matriz\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\",\"capacity\":{\"car\":500,\"motorcycle\":500}}"));
         assertThat(manager(HttpMethod.PUT, "/units/" + unit + "/price-table", body("PUT /units/{unitId}/price-table"))
                 .status()).isEqualTo(200);
         stay = openStay();

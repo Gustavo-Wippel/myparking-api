@@ -6,3 +6,13 @@ logging:
       console: ""
   pattern:
     correlation: "[%X{requestId:-}] [%X{tenant:-}] [%X{user:-}] "
+
+# O nome desta máquina para o JavaMail. Sem ele, o JavaMail descobre o nome pelo DNS reverso
+# (InetAddress.getCanonicalHostName) para o EHLO e para o Message-ID. Numa máquina com um adaptador de
+# rede sem DNS (IP 169.254.x.x), cada busca leva uns 4,5 s, e um e-mail, uns 18 s: o envio assíncrono
+# passava do prazo de 5 s do teste (lastMailTo). Só nos testes: em produção, o nome do servidor é real.
+spring:
+  mail:
+    properties:
+      "[mail.smtp.localhost]": localhost
+      "[mail.host]": myparking.test

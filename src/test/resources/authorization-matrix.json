@@ -11,14 +11,16 @@
   "roles": ["MANAGER", "OPERATOR", "CONSULTANT", "ADMIN_IN_TENANT", "PLATFORM_ADMIN"],
   "services": [
     {"route": "POST /units", "path": "/units", "success": 201,
-     "body": {"name": "Unidade {uniq}", "address": "Rua XV, 100", "city": "Joinville", "state": "SC"},
+     "body": {"name": "Unidade {uniq}", "address": "Rua XV, 100", "city": "Joinville", "state": "SC", "capacity": {"car": 500, "motorcycle": 500}},
      "allowed": ["MANAGER", "ADMIN_IN_TENANT"]},
     {"route": "GET /units", "path": "/units", "success": 200,
+     "allowed": ["MANAGER", "OPERATOR", "CONSULTANT", "ADMIN_IN_TENANT"]},
+    {"route": "GET /units/occupancy", "path": "/units/occupancy", "success": 200,
      "allowed": ["MANAGER", "OPERATOR", "CONSULTANT", "ADMIN_IN_TENANT"]},
     {"route": "GET /units/{id}", "path": "/units/{unit}", "success": 200,
      "allowed": ["MANAGER", "OPERATOR", "CONSULTANT", "ADMIN_IN_TENANT"]},
     {"route": "PUT /units/{id}", "path": "/units/{unit}", "success": 200,
-     "body": {"name": "Matriz {uniq}", "address": "Rua XV, 100", "city": "Joinville", "state": "SC"},
+     "body": {"name": "Matriz {uniq}", "address": "Rua XV, 100", "city": "Joinville", "state": "SC", "capacity": {"car": 500, "motorcycle": 500}},
      "allowed": ["MANAGER", "ADMIN_IN_TENANT"]},
 
     {"route": "PUT /units/{unitId}/price-table", "path": "/units/{unit}/price-table", "success": 200,

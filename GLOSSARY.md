@@ -124,3 +124,24 @@ _No código_: `fractionMinutes` e `fractionPrice`
 O valor máximo cobrado a cada 24 horas de **Estadia**, contadas a partir do **Check-in**.
 _Evitar_: diária máxima, limite
 _No código_: `dailyCap`
+
+**Vaga**:
+O espaço para um veículo numa **Unidade**. Uma **Vaga** é de carro ou de moto: a de moto não comporta um carro.
+_Evitar_: lugar, box, posição
+
+**Capacidade**:
+Quantas **Vagas** uma **Unidade** tem, de cada tipo de veículo (ex.: 40 de carro e 10 de moto). É obrigatória no cadastro da **Unidade**, e o **Gestor** a define.
+_Evitar_: lotação (para o número de vagas), tamanho, limite
+
+**Ocupação**:
+Quantas **Estadias** estão em aberto numa **Unidade**, de cada tipo de veículo. Sobe no **Check-in** e desce no **Checkout**.
+_Evitar_: vagas usadas, movimento
+
+**Unidade lotada**:
+Uma **Unidade** cuja **Ocupação** chegou à **Capacidade** num tipo de veículo. Ela pode estar lotada para carros e ter **Vagas** de moto livres. O que acontece no **Check-in** depende da **Política de lotação**.
+_Evitar_: unidade cheia, sem vaga
+
+**Política de lotação**:
+O que a **Unidade lotada** faz com um novo **Check-in**: **recusar** (o padrão) ou **permitir acima da Capacidade** (ex.: um pátio com manobrista que empilha carros), quando a **Ocupação** passa da **Capacidade**. Cada **Unidade** tem a sua, definida pelo **Gestor** no cadastro da **Unidade**, junto com a **Capacidade**.
+_Evitar_: regra de vaga, overbooking
+_No código_: `overCapacityAllowed` (verdadeiro = permitir acima da **Capacidade**)

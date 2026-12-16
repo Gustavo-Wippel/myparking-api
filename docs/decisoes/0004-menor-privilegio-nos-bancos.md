@@ -4,6 +4,7 @@
 - **Data:** 2026-12-03
 - **Decidido por:** Gustavo
 - **Análise de origem:** [001](../analises/001-multi-tenant.md)
+- **Complementado por:** [0021](0021-dono-do-banco-separado-do-login-da-aplicacao.md) (o "usuário por Empresa, dono do banco" vira dois papéis: o dono, sem login, e o da aplicação, só com DML; o provisionador passa a rodar as migrations e a conectar nos bancos das Empresas) e [0022](0022-pools-em-cache-e-limite-por-instancia.md) (o `CONNECTION LIMIT` passa a ser `N × pool + folga`)
 
 ## Contexto e problema
 O banco por **Empresa** ([0001](0001-banco-por-empresa.md)) só isola de verdade se as credenciais também forem separadas. Na revisão da análise, foram encontrados três problemas:

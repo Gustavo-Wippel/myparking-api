@@ -7,6 +7,8 @@ import com.myparking.api.tenant.pricing.PriceTableVersion;
 import com.myparking.api.tenant.pricing.PriceTableVersionRepository;
 import com.myparking.api.tenant.stay.dto.CheckInRequest;
 import com.myparking.api.tenant.unit.Unit;
+import com.myparking.api.tenant.unit.UnitCapacity;
+import com.myparking.api.tenant.unit.UnitCapacityRepository;
 import com.myparking.api.tenant.unit.UnitNotFoundException;
 import com.myparking.api.tenant.unit.OperatorUnitRepository;
 import com.myparking.api.tenant.unit.UnitRepository;
@@ -26,6 +28,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -57,9 +60,12 @@ class StayServiceTest {
     private final StayRepository stays = mock(StayRepository.class);
     private final VehicleCatalog catalog = mock(VehicleCatalog.class);
     private final TenantUserRepository tenantUsers = mock(TenantUserRepository.class);
+    private final UnitCapacityRepository capacities = mock(UnitCapacityRepository.class);
     private final StayService service =
             new StayService(units, priceTables, stays, catalog, Clock.fixed(NOW, ZoneOffset.UTC),
-                    new UnitScope(mock(OperatorUnitRepository.class)), tenantUsers);
+                    new UnitScope(mock(OperatorUnitRepository.class)), tenantUsers, capacities);
+    /** As Vagas de carro do Centro: 10, nenhuma ocupada. */
+    private final UnitCapacity centroCars = new UnitCapacity(1L, VehicleType.CAR, 10);
 
     private final Unit centro = new Unit("Centro", "Rua XV, 100", "Joinville", "SC", NOW);
     private final PriceTableVersion table = new PriceTableVersion(centro, RATES, RATES, NOW.minusSeconds(60));
@@ -78,6 +84,8 @@ class StayServiceTest {
     @BeforeEach
     void managerSignedIn() {
         signIn(manager);
+        ReflectionTestUtils.setField(centro, "id", 1L); // o id que o banco daria
+        when(capacities.findForUpdate(1L, VehicleType.CAR)).thenReturn(Optional.of(centroCars));
     }
 
     @AfterEach
@@ -163,6 +171,103 @@ class StayServiceTest {
 
         assertThatThrownBy(() -> service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Argo")))
                 .isSameAs(other);
+    }
+
+    // A Capacidade (plano 005, T3.3).
+
+    @Test
+    void theCheckInOccupiesASpotOfTheVehicleType() {
+        givenUnitWithTable();
+        givenArgo();
+        when(stays.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+
+        service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Argo"));
+
+        assertThat(centroCars.occupancy()).isEqualTo(1);
+    }
+
+    @Test
+    void aFullUnitRefusesTheCheckInAndSavesNothing() {
+        givenUnitWithTable();
+        givenArgo();
+        fill(centroCars);
+
+        assertThatThrownBy(() -> service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Argo")))
+                .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.getCode()).isEqualTo("UNIT_FULL"));
+        verify(stays, never()).saveAndFlush(any());
+    }
+
+    /** A Política é lida DEPOIS da trava, numa consulta própria, e não da Unidade carregada no começo. */
+    @Test
+    void aFullUnitAcceptsTheCheckInWhenThePolicyAllows() {
+        givenUnitWithTable();
+        givenArgo();
+        fill(centroCars);
+        when(units.isOverCapacityAllowed(1L)).thenReturn(true);
+        when(stays.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+
+        service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Argo"));
+
+        assertThat(centroCars.occupancy()).isEqualTo(11);
+    }
+
+    /** RN-04: a lotação é a última checagem; a placa em aberto responde antes, sem nem travar a linha. */
+    @Test
+    void aPlateAlreadyOpenIsReportedEvenWithTheUnitFull() {
+        givenUnitWithTable();
+        givenArgo();
+        fill(centroCars);
+        when(stays.existsByUnit_IdAndLicensePlateAndCheckOutAtIsNull(1L, new LicensePlate("ABC1234"))).thenReturn(true);
+
+        assertThatThrownBy(() -> service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Argo")))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("STAY_ALREADY_OPEN"));
+        verify(capacities, never()).findForUpdate(1L, VehicleType.CAR);
+    }
+
+    @Test
+    void aCapacityLockHeldForTooLongIsUnitBusy() {
+        givenUnitWithTable();
+        givenArgo();
+        when(capacities.findForUpdate(1L, VehicleType.CAR)).thenThrow(new PessimisticLockingFailureException("55P03"));
+
+        assertThatThrownBy(() -> service.checkIn(1L, new CheckInRequest("ABC1234", "Fiat", "Argo")))
+                .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.getCode()).isEqualTo("UNIT_BUSY"))
+                .hasCauseInstanceOf(PessimisticLockingFailureException.class);
+    }
+
+    @Test
+    void theCheckOutReleasesTheSpot() {
+        centroCars.occupy(false);
+        Stay stay = new Stay(centro, table, new LicensePlate("ABC1234"), "Fiat", "Argo", VehicleType.CAR,
+                NOW.minusSeconds(3600), manager);
+        when(stays.findByIdForCheckout(5L)).thenReturn(Optional.of(stay));
+
+        service.checkOut(5L);
+
+        assertThat(centroCars.occupancy()).isZero();
+    }
+
+    /** Uma Estadia já encerrada não libera Vaga de novo: o domínio recusa antes da trava do contador. */
+    @Test
+    void aSecondCheckOutDoesNotReleaseTwice() {
+        centroCars.occupy(false);
+        Stay stay = new Stay(centro, table, new LicensePlate("ABC1234"), "Fiat", "Argo", VehicleType.CAR,
+                NOW.minusSeconds(3600), manager);
+        when(stays.findByIdForCheckout(5L)).thenReturn(Optional.of(stay));
+        service.checkOut(5L);
+        centroCars.occupy(false); // outro carro entrou
+
+        assertThatThrownBy(() -> service.checkOut(5L))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("STAY_ALREADY_CLOSED"));
+        assertThat(centroCars.occupancy()).isEqualTo(1);
+    }
+
+    private static void fill(UnitCapacity capacity) {
+        while (!capacity.isFull()) {
+            capacity.occupy(false);
+        }
     }
 
     @Test

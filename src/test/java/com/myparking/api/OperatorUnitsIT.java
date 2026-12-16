@@ -45,6 +45,7 @@ class OperatorUnitsIT extends AbstractIntegrationTest {
         Operator operator = newOperator();
 
         assertThat(callAs(operator, HttpMethod.GET, "/units", null).body()).isEqualTo("[]");
+        assertThat(callAs(operator, HttpMethod.GET, "/units/occupancy", null).body()).isEqualTo("[]");
         assertThat(problem(callAs(operator, HttpMethod.GET, "/units/" + centro, null)))
                 .as("a Unidade alheia, como a inexistente")
                 .isEqualTo(problem(callAs(operator, HttpMethod.GET, "/units/" + NONEXISTENT, null)));
@@ -58,6 +59,9 @@ class OperatorUnitsIT extends AbstractIntegrationTest {
 
         assertThat(callAs(operator, HttpMethod.GET, "/units", null).body()).contains("\"name\":\"Centro\"")
                 .doesNotContain("Norte");
+        assertThat(callAs(operator, HttpMethod.GET, "/units/occupancy", null).body())
+                .as("as Vagas também só das Unidades dele (plano 005, RN-07)")
+                .contains("\"name\":\"Centro\"").doesNotContain("Norte");
         Reply missingUnit = callAs(operator, HttpMethod.GET, "/units/" + NONEXISTENT, null);
         assertThat(problem(missingUnit)).contains("UNIT_NOT_FOUND");
         for (String route : new String[]{"/units/" + norte, "/units/" + norte + "/price-table", "/units/" + norte + "/stays"}) {
@@ -173,7 +177,7 @@ class OperatorUnitsIT extends AbstractIntegrationTest {
     }
 
     private static String unit(String name) {
-        return "{\"name\":\"%s\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\"}".formatted(name);
+        return "{\"name\":\"%s\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\",\"capacity\":{\"car\":500,\"motorcycle\":500}}".formatted(name);
     }
 
     private static String vehicle() {

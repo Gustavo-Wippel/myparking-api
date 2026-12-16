@@ -144,7 +144,7 @@ class PriceTableIT extends AbstractIntegrationTest {
     }
 
     private static String unit(String name) {
-        return "{\"name\":\"%s\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\"}".formatted(name);
+        return "{\"name\":\"%s\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\",\"capacity\":{\"car\":500,\"motorcycle\":500}}".formatted(name);
     }
 
     private static long idOf(Reply created) {

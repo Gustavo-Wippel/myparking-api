@@ -195,6 +195,51 @@ class StayIT extends AbstractIntegrationTest {
         assertThat(checkIn(centro, "VOL1234", "Fiat", "Argo").status()).isEqualTo(201);
     }
 
+    // A lotação (plano 005, T3.3; RF-07, RN-02 a RN-04). Uma Unidade por teste: a Ocupação é dela.
+
+    @Test
+    void aFullUnitRefusesTheCheckInUntilACheckOutFreesASpot() {
+        long pequena = unitWithTable("Pequena", 1, 0, false);
+        long inside = idOf(checkIn(pequena, "LOT1A11", "Fiat", "Argo"));
+
+        Reply full = checkIn(pequena, "LOT2B22", "Fiat", "Argo");
+        Reply noMotorcycles = checkIn(pequena, "LOT3C33", "Honda", "CG 160");
+        Reply samePlate = checkIn(pequena, "LOT1A11", "Fiat", "Argo");
+
+        assertThat(full.status()).isEqualTo(409);
+        assertThat(full.body()).contains("\"code\":\"UNIT_FULL\"", "lotada para carros: 1 de 1");
+        assertThat(noMotorcycles.body()).as("Capacidade 0: a Unidade não recebe motos")
+                .contains("\"code\":\"UNIT_FULL\"", "lotada para motos");
+        assertThat(samePlate.body()).as("RN-04: a placa em aberto responde antes da lotação")
+                .contains("\"code\":\"STAY_ALREADY_OPEN\"");
+
+        assertThat(call(HttpMethod.POST, "/stays/" + inside + "/checkout", STAY_A, null).status()).isEqualTo(200);
+        assertThat(checkIn(pequena, "LOT2B22", "Fiat", "Argo").status()).as("o Checkout liberou a Vaga").isEqualTo(201);
+    }
+
+    @Test
+    void withThePolicyThatAllowsTheCheckInPassesAboveTheCapacity() throws Exception {
+        long flexivel = unitWithTable("Flexível", 1, 0, true);
+
+        assertThat(checkIn(flexivel, "FLX1A11", "Fiat", "Argo").status()).isEqualTo(201);
+        assertThat(checkIn(flexivel, "FLX2B22", "Fiat", "Argo").status()).isEqualTo(201);
+        try (Connection db = tenantDatabase(STAY_A);
+             ResultSet row = db.createStatement().executeQuery(
+                     "select capacity, occupancy from unit_capacity where vehicle_type = 'CAR' and unit_id = " + flexivel)) {
+            row.next();
+            assertThat(row.getInt("capacity")).isEqualTo(1);
+            assertThat(row.getInt("occupancy")).isEqualTo(2);
+        }
+    }
+
+    private long unitWithTable(String name, int cars, int motorcycles, boolean overCapacityAllowed) {
+        long unit = idOf(call(HttpMethod.POST, "/units", STAY_A, ("{\"name\":\"%s\",\"address\":\"Rua XV, 100\","
+                + "\"city\":\"Joinville\",\"state\":\"SC\",\"capacity\":{\"car\":%d,\"motorcycle\":%d},"
+                + "\"overCapacityAllowed\":%s}").formatted(name, cars, motorcycles, overCapacityAllowed)));
+        idOf(call(HttpMethod.PUT, "/units/" + unit + "/price-table", STAY_A, table()), 200);
+        return unit;
+    }
+
     private Reply checkIn(long unitId, String plate, String brand, String model) {
         return call(HttpMethod.POST, "/units/" + unitId + "/stays", STAY_A,
                 "{\"licensePlate\":\"%s\",\"brand\":\"%s\",\"model\":\"%s\"}".formatted(plate, brand, model));
@@ -205,7 +250,7 @@ class StayIT extends AbstractIntegrationTest {
     }
 
     private static String unit(String name) {
-        return "{\"name\":\"%s\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\"}".formatted(name);
+        return "{\"name\":\"%s\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\",\"capacity\":{\"car\":500,\"motorcycle\":500}}".formatted(name);
     }
 
     private static long idOf(Reply reply) {

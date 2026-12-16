@@ -81,7 +81,7 @@ abstract class AbstractIntegrationTest {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String AUTH_APP_PASSWORD = randomSecret();
-    private static final String PROVISIONER_PASSWORD = randomSecret();
+    static final String PROVISIONER_PASSWORD = randomSecret();
     private static final String CREDENTIALS_KEY = Base64.getEncoder().encodeToString(randomBytes(32));
     static final String JWT_SECRET = Base64.getEncoder().encodeToString(randomBytes(32));
     /** O primeiro Admin (RN-18), criado pelo AdminBootstrap na subida do contexto de teste. */
@@ -246,8 +246,9 @@ abstract class AbstractIntegrationTest {
     private CredentialCipher cipher;
 
     /**
-     * Uma conexão JDBC direta ao banco da Empresa, com o login dela, sem a API no caminho: para conferir
-     * o que ficou gravado e o que as próprias restrições do banco recusam.
+     * Uma conexão JDBC direta ao banco da Empresa, com o login da aplicação dela ({@code parking_<slug>_app},
+     * ADR 0021), sem a API no caminho: para conferir o que ficou gravado e o que as próprias restrições do
+     * banco recusam.
      */
     Connection tenantDatabase(String slug) throws SQLException {
         TenantConnectionView tenant = registry.findConnection(slug).orElseThrow();
@@ -257,7 +258,8 @@ abstract class AbstractIntegrationTest {
 
     /**
      * O banco da Empresa como superusuário do container: só para os testes que simulam uma queda com um
-     * gatilho (o login da Empresa não cria funções nem gatilhos, pelo menor privilégio, ADR 0004).
+     * gatilho e para ler o catálogo (o login da aplicação não cria funções, gatilhos nem tabelas: menor
+     * privilégio, ADR 0004 e ADR 0021).
      */
     Connection tenantDatabaseAsSuperuser(String slug) throws SQLException {
         TenantConnectionView tenant = registry.findConnection(slug).orElseThrow();

@@ -1,5 +1,6 @@
 package com.myparking.api.shared.config;
 
+import com.myparking.api.tenancy.TenancySettings;
 import com.myparking.api.tenancy.routing.TenantDataSourceFactory;
 import com.myparking.api.tenancy.routing.TenantRoutingDataSource;
 import jakarta.persistence.EntityManagerFactory;
@@ -44,8 +45,8 @@ public class TenantDataSourceConfig {
      * engano (o mesmo cuidado do provisionador, T2.4a).
      */
     @Bean(defaultCandidate = false)
-    TenantRoutingDataSource tenantDataSource(TenantDataSourceFactory factory) {
-        return new TenantRoutingDataSource(factory);
+    TenantRoutingDataSource tenantDataSource(TenantDataSourceFactory factory, TenancySettings settings) {
+        return new TenantRoutingDataSource(factory, settings);
     }
 
     @Bean

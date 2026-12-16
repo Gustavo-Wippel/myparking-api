@@ -38,4 +38,9 @@ public class TenantRegistry {
     public List<TenantConnectionView> findActiveConnections() {
         return repository.findConnectionViewsByStatusOrderBySlug(TenantStatus.ACTIVE);
     }
+
+    /** As Empresas que já têm banco, ACTIVE ou SUSPENDED, em ordem de slug (ADR 0022: limite de conexões). */
+    public List<TenantConnectionView> findProvisionedConnections() {
+        return repository.findConnectionViewsByDbPasswordEncryptedIsNotNullOrderBySlug();
+    }
 }

@@ -35,7 +35,7 @@ class StayAuthorshipIT extends AbstractIntegrationTest {
     void createTheTenantAndTheUnit() {
         createTenant("Autoria", TENANT, "68068068000146");
         Reply created = call(HttpMethod.POST, "/units", TENANT,
-                "{\"name\":\"Centro\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\"}");
+                "{\"name\":\"Centro\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\",\"capacity\":{\"car\":500,\"motorcycle\":500}}");
         unit = numericId(created);
         assertThat(call(HttpMethod.PUT, "/units/" + unit + "/price-table", TENANT, TABLE).status()).isEqualTo(200);
     }

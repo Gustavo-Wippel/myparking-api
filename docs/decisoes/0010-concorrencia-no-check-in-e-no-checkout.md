@@ -4,6 +4,7 @@
 - **Data:** 2026-12-10
 - **Decidido por:** Gustavo
 - **Análise de origem:** [002](../analises/002-check-in-checkout.md) (D13, D24, D30, RN-07, RN-14, RN-16)
+- **Estendido por:** [0023](0023-capacidade-com-contador-por-tipo.md) (a trava pessimista do Checkout também guarda o contador de **Vagas**, no Check-in e no Checkout)
 
 ## Contexto e problema
 Duas requisições iguais podem chegar juntas: o caso realista é o duplo clique no front. No **Check-in**, as duas podem abrir duas **Estadias** para a mesma placa na mesma **Unidade**; no **Checkout**, as duas podem encerrar a mesma **Estadia**, a segunda sobrescrevendo a primeira. Uma consulta seguida de uma gravação não basta: pelo MVCC do Postgres, quem lê não espera quem escreve, e as duas consultas veem "pode".

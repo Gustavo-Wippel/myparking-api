@@ -332,7 +332,7 @@ class TenantIsolationIT extends AbstractIntegrationTest {
     }
 
     private static String unit(String name, String address) {
-        return "{\"name\":\"%s\",\"address\":\"%s\",\"city\":\"Joinville\",\"state\":\"SC\"}".formatted(name, address);
+        return "{\"name\":\"%s\",\"address\":\"%s\",\"city\":\"Joinville\",\"state\":\"SC\",\"capacity\":{\"car\":500,\"motorcycle\":500}}".formatted(name, address);
     }
 
     private static String stay(String plate) {
