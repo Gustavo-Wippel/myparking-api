@@ -32,4 +32,12 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
 
     /** Quantas destas Unidades existem: para recusar uma atribuição com uma Unidade inexistente. */
     long countByIdIn(Collection<Long> ids);
+
+    /**
+     * A Política de lotação lida na hora, numa consulta só dela (ADR 0023): é uma projeção escalar, então
+     * vai ao banco mesmo com a Unidade já carregada na transação (o cache de primeiro nível do Hibernate
+     * guarda entidades, não resultados de consulta). O Check-in a lê depois de travar a linha da Capacidade.
+     */
+    @Query("select u.overCapacityAllowed from Unit u where u.id = :id")
+    boolean isOverCapacityAllowed(@Param("id") long id);
 }

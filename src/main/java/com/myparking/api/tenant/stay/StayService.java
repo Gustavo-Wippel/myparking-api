@@ -8,6 +8,8 @@ import com.myparking.api.tenant.pricing.PriceTableVersion;
 import com.myparking.api.tenant.pricing.PriceTableVersionRepository;
 import com.myparking.api.tenant.stay.dto.CheckInRequest;
 import com.myparking.api.tenant.unit.Unit;
+import com.myparking.api.tenant.unit.UnitCapacity;
+import com.myparking.api.tenant.unit.UnitCapacityRepository;
 import com.myparking.api.tenant.unit.UnitNotFoundException;
 import com.myparking.api.tenant.unit.UnitRepository;
 import com.myparking.api.tenant.unit.UnitScope;
@@ -16,6 +18,7 @@ import com.myparking.api.tenant.user.TenantUserRepository;
 import com.myparking.api.shared.security.CurrentSession;
 import org.hibernate.Hibernate;
 import com.myparking.api.vehicle.VehicleCatalog;
+import com.myparking.api.vehicle.VehicleType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -48,9 +51,12 @@ public class StayService {
     private final Clock clock;
     private final UnitScope scope;
     private final TenantUserRepository tenantUsers;
+    private final UnitCapacityRepository capacities;
 
     public StayService(UnitRepository units, PriceTableVersionRepository priceTables, StayRepository stays,
-                       VehicleCatalog catalog, Clock clock, UnitScope scope, TenantUserRepository tenantUsers) {
+                       VehicleCatalog catalog, Clock clock, UnitScope scope, TenantUserRepository tenantUsers,
+                       UnitCapacityRepository capacities) {
+        this.capacities = capacities;
         this.tenantUsers = tenantUsers;
         this.units = units;
         this.scope = scope;
@@ -66,7 +72,9 @@ public class StayService {
      *   <li>a Unidade existe e está ao alcance de quem pede ({@code 404} nos dois casos, RN-15);</li>
      *   <li>marca e modelo estão no Catálogo ({@code 400}, RN-04); o tipo vem do modelo (RN-05);</li>
      *   <li>a Unidade tem Tabela de preços ({@code 409}, RN-02), e a vigente fica na Estadia (RN-09);</li>
-     *   <li>a placa não tem Estadia em aberto nesta Unidade ({@code 409}, RN-07).</li>
+     *   <li>a placa não tem Estadia em aberto nesta Unidade ({@code 409}, RN-07);</li>
+     *   <li>a Unidade tem Vaga para o tipo, ou a Política de lotação permite passar ({@code 409 UNIT_FULL},
+     *       análise 005, RN-02 e RN-03).</li>
      * </ol>
      *
      * <p>A checagem 4 é a PRIMEIRA camada da RN-07: "consulta, depois grava". Duas requisições
@@ -87,6 +95,7 @@ public class StayService {
         if (stays.existsByUnit_IdAndLicensePlateAndCheckOutAtIsNull(unitId, plate)) {
             throw alreadyOpen(null);
         }
+        occupySpot(unitId, vehicle.type());
         // Os nomes do Catálogo, e não os digitados: "fiat"/"argo" ficam "Fiat"/"Argo" (RN-06).
         Stay stay = save(new Stay(unit, priceTable, plate, vehicle.brand(), vehicle.model(),
                 vehicle.type(), clock.instant(), sessionUser()));
@@ -142,6 +151,7 @@ public class StayService {
         Instant now = clock.instant();
         boolean clockBehind = now.isBefore(stay.getCheckInAt());
         stay.checkOut(now, sessionUser());
+        lockCapacity(stay.getUnit().getId(), stay.getVehicleType()).release();
         // A resposta mostra quem fez o Check-in: carregado aqui, dentro da transação (o open-in-view está
         // desligado), e não com join fetch na leitura com trava (que travaria a linha do tenant_user também).
         Hibernate.initialize(stay.getCheckInBy());
@@ -154,6 +164,36 @@ public class StayService {
                 .addKeyValue("amount", stay.getAmount())
                 .log("Checkout: Estadia {}, R$ {}", stayId, stay.getAmount());
         return stay;
+    }
+
+    /**
+     * Ocupa uma Vaga do tipo (ADR 0023). A ordem importa:
+     * <ol>
+     *   <li>trava a linha (Unidade, tipo): outro Check-in do mesmo tipo nesta Unidade espera aqui, até o
+     *       commit desta transação. É o que impede dois Check-ins de ocuparem juntos a última Vaga;</li>
+     *   <li>SÓ DEPOIS lê a Política de lotação, numa consulta própria: uma edição da Unidade em andamento
+     *       também trava estas linhas, então, passada a trava, a consulta vê a Política já gravada. A
+     *       Unidade carregada no começo do Check-in podia estar velha.</li>
+     * </ol>
+     * Se o INSERT da Estadia falhar depois (a placa em aberto na corrida), o rollback desfaz a ocupação.
+     */
+    private void occupySpot(long unitId, VehicleType type) {
+        UnitCapacity capacity = lockCapacity(unitId, type);
+        capacity.occupy(units.isOverCapacityAllowed(unitId));
+    }
+
+    /**
+     * A linha travada da Capacidade. Faltar é bug (o cadastro da Unidade cria as duas; a V10 criou as das
+     * Unidades antigas): {@code 500}. Trava ocupada por mais de 3 s: {@code 409 UNIT_BUSY}, como o
+     * {@code STAY_BUSY} do Checkout.
+     */
+    private UnitCapacity lockCapacity(long unitId, VehicleType type) {
+        try {
+            return capacities.findForUpdate(unitId, type).orElseThrow(() -> new IllegalStateException(
+                    "A Unidade " + unitId + " não tem a linha de Capacidade de " + type));
+        } catch (PessimisticLockingFailureException e) {
+            throw new ConflictException("UNIT_BUSY", "A Unidade está em processamento; tente novamente.", e);
+        }
     }
 
     /**

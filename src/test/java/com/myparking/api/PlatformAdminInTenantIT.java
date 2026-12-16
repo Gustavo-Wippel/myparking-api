@@ -42,7 +42,7 @@ class PlatformAdminInTenantIT extends AbstractIntegrationTest {
         Login admin = login(ADMIN_EMAIL, ADMIN_PASSWORD, A);
 
         String unit = numericId(call(HttpMethod.POST, "/units", null,
-                "{\"name\":\"Centro\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\"}", admin.headers()));
+                "{\"name\":\"Centro\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\",\"capacity\":{\"car\":500,\"motorcycle\":500}}", admin.headers()));
         assertThat(call(HttpMethod.PUT, "/units/" + unit + "/price-table", null, TABLE, admin.headers()).status())
                 .isEqualTo(200);
         Reply checkIn = call(HttpMethod.POST, "/units/" + unit + "/stays", null,

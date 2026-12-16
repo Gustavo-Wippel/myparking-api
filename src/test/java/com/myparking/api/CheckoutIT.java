@@ -38,7 +38,7 @@ class CheckoutIT extends AbstractIntegrationTest {
     void createTenantUnitAndTable() {
         createTenant("Checkout A", CHECKOUT_A, "66777888000181");
         centro = idOf(call(HttpMethod.POST, "/units", CHECKOUT_A,
-                "{\"name\":\"Centro\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\"}"), 201);
+                "{\"name\":\"Centro\",\"address\":\"Rua XV, 100\",\"city\":\"Joinville\",\"state\":\"SC\",\"capacity\":{\"car\":500,\"motorcycle\":500}}"), 201);
         idOf(call(HttpMethod.PUT, "/units/" + centro + "/price-table", CHECKOUT_A, table(CAR, MOTORCYCLE)), 200);
     }
 

@@ -50,6 +50,13 @@ public class Unit {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /**
+     * A Política de lotação (GLOSSARY; ADR 0023): com a Unidade lotada, o Check-in é recusado ({@code false},
+     * o padrão) ou passa acima da Capacidade ({@code true}).
+     */
+    @Column(name = "over_capacity_allowed", nullable = false)
+    private boolean overCapacityAllowed;
+
     /** Para o Hibernate, que cria a instância vazia e preenche os campos ao ler do banco. */
     protected Unit() {
     }
@@ -103,5 +110,14 @@ public class Unit {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public boolean isOverCapacityAllowed() {
+        return overCapacityAllowed;
+    }
+
+    /** O Gestor escolhe a Política de lotação no cadastro e na edição da Unidade. */
+    public void changeOverCapacityPolicy(boolean allowed) {
+        this.overCapacityAllowed = allowed;
     }
 }
