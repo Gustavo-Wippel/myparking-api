@@ -145,3 +145,10 @@ _Evitar_: unidade cheia, sem vaga
 O que a **Unidade lotada** faz com um novo **Check-in**: **recusar** (o padrão) ou **permitir acima da Capacidade** (ex.: um pátio com manobrista que empilha carros), quando a **Ocupação** passa da **Capacidade**. Cada **Unidade** tem a sua, definida pelo **Gestor** no cadastro da **Unidade**, junto com a **Capacidade**.
 _Evitar_: regra de vaga, overbooking
 _No código_: `overCapacityAllowed` (verdadeiro = permitir acima da **Capacidade**)
+
+## Operação
+
+**Id da requisição**:
+O identificador de uma chamada à API, que a equipe da plataforma usa para achar os logs e a cascata (o trace) dela. Volta em toda resposta, no header `X-Request-ID`, e em todo erro. O front o mostra com o rótulo "Código:". Não é o `code` do erro (ex.: `TENANT_REQUIRED`), que diz **qual** erro aconteceu; o **Id da requisição** diz **em qual chamada**. Também não é o `traceId`, que é o id do trace no OpenTelemetry: os dois convivem (análise 006, D6).
+_Evitar_: código (para este id), protocolo, número do erro
+_No código_: `requestId`
