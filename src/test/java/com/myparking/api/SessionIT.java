@@ -34,7 +34,8 @@ class SessionIT extends AbstractIntegrationTest {
         Reply reply = me(withCookie(loginCookie(ADMIN_EMAIL, ADMIN_PASSWORD)));
 
         assertThat(reply.status()).isEqualTo(200);
-        assertThat(reply.body()).contains("\"email\":\"" + ADMIN_EMAIL + "\"").contains("\"role\":\"PLATFORM_ADMIN\"");
+        assertThat(reply.body()).contains("\"email\":\"" + ADMIN_EMAIL + "\"").contains("\"role\":\"PLATFORM_ADMIN\"")
+                .contains("\"name\":\"Admin da plataforma\"").doesNotContain("tenantName");
     }
 
     @Test
