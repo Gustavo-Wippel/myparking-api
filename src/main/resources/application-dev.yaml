@@ -33,13 +33,31 @@ myparking:
     # O front do dev (Vite). Os links dos e-mails apontam para ele.
     front-url: http://localhost:5173
 
+# No terminal, texto é mais fácil de ler que JSON (D14): o logback-spring.xml usa o console em texto
+# no perfil dev (plano 006, T2.1).
 logging:
-  structured:
-    format:
-      # Vazio desliga o JSON: no terminal, texto é mais fácil de ler (D14).
-      console: ""
   pattern:
     # Encaixado pelo Boot logo depois do nome da thread em cada linha de texto.
     # %X{requestId:-}, %X{tenant:-} e %X{user:-} leem o MDC; o ":-" evita imprimir "null" quando não há valor
     # (fora de uma requisição, numa rota sem Empresa ou sem Sessão).
     correlation: "[%X{requestId:-}] [%X{tenant:-}] [%X{user:-}] "
+
+# Observabilidade no dev (plano 006): envia tudo ao container `lgtm` (Grafana em http://localhost:3000) e
+# guarda o trace de toda requisição. Com o container parado, a API segue normal (RN-04): o envio é
+# assíncrono, em lotes, e o que não couber na fila é descartado.
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      enabled: true
+  logging:
+    export:
+      otlp:
+        enabled: true
+  otlp:
+    metrics:
+      export:
+        enabled: true
+        # O padrão é 1 minuto: no dev, 10 s deixa o dashboard reagir logo.
+        step: 10s

@@ -39,8 +39,9 @@ public class TenantMigrator {
     public Result migrate(TenantConnectionView tenant) {
         // connectTimeout: banco fora do ar falha em 10 s, sem pendurar a subida.
         // Sem socketTimeout: uma migration longa não pode ser cortada no meio.
+        // logServerErrorDetail=false: o "Detail" do Postgres fica fora das exceções (plano 006, T2.3).
         MigrateResult result = flyway.migrate(
-                tenant.jdbcUrl() + "?ApplicationName=myparking-migration&connectTimeout=10",
+                tenant.jdbcUrl() + "?ApplicationName=myparking-migration&connectTimeout=10&logServerErrorDetail=false",
                 TenantDatabaseNames.fromSlug(tenant.slug()));
         String version = result.targetSchemaVersion != null ? result.targetSchemaVersion : result.initialSchemaVersion;
         return new Result(result.migrationsExecuted, version);

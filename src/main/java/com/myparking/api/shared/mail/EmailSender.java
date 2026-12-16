@@ -1,5 +1,7 @@
 package com.myparking.api.shared.mail;
 
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -33,6 +35,9 @@ import java.net.URI;
  * <p>O envio é síncrono: uma falha do SMTP volta como {@link MailException} para quem chamou decidir
  * (o Convite avisa o Gestor; a redefinição não pode revelar nada). Os tempos máximos do SMTP estão no
  * {@code application.yaml}.
+ *
+ * <p><b>Observação</b> (plano 006, T3.3): o envio é um span próprio ({@value #OBSERVATION}), filho do span de quem
+ * pediu, também quando o pedido roda em segundo plano. O span leva o assunto, nunca o destinatário.
  */
 @Component
 @EnableConfigurationProperties(MailSettings.class)
@@ -40,16 +45,20 @@ public class EmailSender {
 
     private static final Logger log = LoggerFactory.getLogger(EmailSender.class);
 
+    static final String OBSERVATION = "myparking.mail.send";
+
     private final JavaMailSender mail;
     private final MailSettings settings;
+    private final ObservationRegistry observations;
 
-    public EmailSender(JavaMailSender mail, MailSettings settings) {
+    public EmailSender(JavaMailSender mail, MailSettings settings, ObservationRegistry observations) {
         if (mail instanceof JavaMailSenderImpl smtp && (smtp.getHost() == null || smtp.getHost().isBlank())) {
             throw new IllegalStateException("MAIL_HOST não definido: sem servidor SMTP, Convites e redefinições"
                     + " de senha não saem");
         }
         this.mail = mail;
         this.settings = settings;
+        this.observations = observations;
     }
 
     /**
@@ -75,7 +84,10 @@ public class EmailSender {
         message.setSubject(subject);
         message.setText(text);
         try {
-            mail.send(message);
+            Observation.createNotStarted(OBSERVATION, observations)
+                    .contextualName("mail send")
+                    .lowCardinalityKeyValue("mail.subject", subject)
+                    .observe(() -> mail.send(message));
         } catch (MailException e) {
             // Só os tipos dos erros: a mensagem do JavaMail pode trazer o endereço do destinatário.
             log.warn("Falha ao enviar o e-mail \"{}\": {} (causa: {})", subject, e.getClass().getSimpleName(),

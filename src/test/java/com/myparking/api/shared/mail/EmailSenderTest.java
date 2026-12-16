@@ -1,5 +1,6 @@
 package com.myparking.api.shared.mail;
 
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
@@ -20,7 +21,7 @@ class EmailSenderTest {
 
     @Test
     void theLinkIsTheConfiguredFrontWithTheTokenInTheFragment() {
-        EmailSender sender = new EmailSender(smtp("localhost"), SETTINGS);
+        EmailSender sender = new EmailSender(smtp("localhost"), SETTINGS, ObservationRegistry.NOOP);
 
         URI link = sender.link("/definir-senha", "abc-123_XYZ");
 
@@ -31,7 +32,7 @@ class EmailSenderTest {
     @Test
     void sendsFromTheConfiguredSender() {
         Capturing smtp = new Capturing();
-        new EmailSender(smtp, SETTINGS).send("gestor@empresa.test", "Assunto", "Corpo");
+        new EmailSender(smtp, SETTINGS, ObservationRegistry.NOOP).send("gestor@empresa.test", "Assunto", "Corpo");
 
         assertThat(smtp.sent).singleElement().satisfies(message -> {
             assertThat(message.getFrom()).isEqualTo("MyParking <nao-responda@myparking.test>");
@@ -51,13 +52,13 @@ class EmailSenderTest {
         };
         broken.setHost("localhost");
 
-        assertThatThrownBy(() -> new EmailSender(broken, SETTINGS).send("a@b.test", "Assunto", "Corpo"))
+        assertThatThrownBy(() -> new EmailSender(broken, SETTINGS, ObservationRegistry.NOOP).send("a@b.test", "Assunto", "Corpo"))
                 .isInstanceOf(MailSendException.class);
     }
 
     @Test
     void withoutAnSmtpHostTheApiDoesNotStart() {
-        assertThatThrownBy(() -> new EmailSender(smtp(""), SETTINGS))
+        assertThatThrownBy(() -> new EmailSender(smtp(""), SETTINGS, ObservationRegistry.NOOP))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("MAIL_HOST");
     }
 

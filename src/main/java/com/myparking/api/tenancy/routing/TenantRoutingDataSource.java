@@ -12,7 +12,8 @@ import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
+import io.micrometer.context.ContextSnapshot;
+import io.micrometer.context.ContextSnapshotFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
 
@@ -80,7 +81,10 @@ public class TenantRoutingDataSource extends AbstractRoutingDataSource implement
     private final Duration retryCloseEvery;
     private final Duration idleExpiry;
     private final ExecutorService ownedExecutor;
-    private final AsyncCache<String, HikariDataSource> pools;
+    private final AsyncCache<String, TenantPool> pools;
+
+    /** Tira as fotos com os acessores registrados no ContextRegistry global (ContextPropagationConfig). */
+    private static final ContextSnapshotFactory SNAPSHOTS = ContextSnapshotFactory.builder().build();
     private volatile boolean shuttingDown;
 
     public TenantRoutingDataSource(TenantDataSourceFactory factory, TenancySettings settings) {
@@ -118,7 +122,7 @@ public class TenantRoutingDataSource extends AbstractRoutingDataSource implement
 
     @Override
     protected DataSource determineTargetDataSource() {
-        return poolFor(currentSlug());
+        return poolFor(currentSlug()).connections();
     }
 
     /**
@@ -134,16 +138,17 @@ public class TenantRoutingDataSource extends AbstractRoutingDataSource implement
     @Override
     public Connection getConnection() throws SQLException {
         String slug = currentSlug();
-        HikariDataSource pool = poolFor(slug);
+        TenantPool pool = poolFor(slug);
         try {
-            return pool.getConnection();
+            // As conexões saem do proxy de observação (plano 006, T3.1): cada consulta vira um span.
+            return pool.connections().getConnection();
         } catch (SQLException e) {
-            if (!pool.isClosed()) {
+            if (!pool.hikari().isClosed()) {
                 throw new TenantUnavailableException(e);
             }
             pools.synchronous().asMap().remove(slug, pool); // se ainda for ele no cache
             try {
-                return poolFor(slug).getConnection();
+                return poolFor(slug).connections().getConnection();
             } catch (SQLException again) {
                 throw new TenantUnavailableException(again);
             }
@@ -163,9 +168,11 @@ public class TenantRoutingDataSource extends AbstractRoutingDataSource implement
      * O pool da Empresa, criando-o se preciso. O MDC (o {@code requestId}) vai junto para a thread que cria
      * o pool: o log "Pool criado" continua ligado à requisição que o causou.
      */
-    private HikariDataSource poolFor(String slug) {
-        Map<String, String> context = MDC.getCopyOfContextMap();
-        CompletableFuture<HikariDataSource> pool = pools.get(slug, (key, executor) ->
+    private TenantPool poolFor(String slug) {
+        // A "foto" do contexto da requisição (o MDC e o span atual, plano 006, T3.3): a criação roda em outra
+        // thread, e com a foto os logs dela têm o requestId, e a verificação de integridade aparece na cascata.
+        ContextSnapshot context = SNAPSHOTS.captureAll();
+        CompletableFuture<TenantPool> pool = pools.get(slug, (key, executor) ->
                 CompletableFuture.supplyAsync(() -> withContext(context, () -> factory.create(key)), executor));
         try {
             return pool.join();
@@ -180,22 +187,17 @@ public class TenantRoutingDataSource extends AbstractRoutingDataSource implement
         }
     }
 
-    private static <T> T withContext(Map<String, String> context, java.util.function.Supplier<T> action) {
-        if (context == null) {
+    /** Aplica a foto na thread atual e, no fim, devolve o que a thread tinha antes: ela sai limpa. */
+    private static <T> T withContext(ContextSnapshot context, java.util.function.Supplier<T> action) {
+        try (ContextSnapshot.Scope ignored = context.setThreadLocals()) {
             return action.get();
-        }
-        MDC.setContextMap(context);
-        try {
-            return action.get();
-        } finally {
-            MDC.clear();
         }
     }
 
     /** Chamado pelo Caffeine, fora da trava, depois que o pool saiu do cache. */
-    private void onRemoval(String slug, HikariDataSource pool, RemovalCause cause) {
+    private void onRemoval(String slug, TenantPool pool, RemovalCause cause) {
         if (pool != null) {
-            closeWhenIdle(slug, pool, cause, 1);
+            closeWhenIdle(slug, pool.hikari(), cause, 1);
         }
     }
 
@@ -244,8 +246,8 @@ public class TenantRoutingDataSource extends AbstractRoutingDataSource implement
     @Override
     public void destroy() {
         shuttingDown = true;
-        List<HikariDataSource> open = new ArrayList<>(pools.synchronous().asMap().values());
-        open.forEach(HikariDataSource::close);
+        List<TenantPool> open = new ArrayList<>(pools.synchronous().asMap().values());
+        open.forEach(TenantPool::close);
         pools.synchronous().invalidateAll();
         if (ownedExecutor != null) {
             ownedExecutor.shutdown();

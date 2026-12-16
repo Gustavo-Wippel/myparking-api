@@ -73,13 +73,15 @@ public record ProvisioningProperties(
     /**
      * URL JDBC de um banco deste servidor, usada pelo provisionador e pelo Flyway das Empresas. O
      * ApplicationName aparece na pg_stat_activity; os timeouts limitam quanto um provisionamento
-     * pode durar.
+     * pode durar. O logServerErrorDetail=false tira o "Detail" do Postgres das exceções (plano 006, T2.3):
+     * o nome da restrição fica, o dado que a violou não.
      */
     public String jdbcUrl(String database) {
         return "jdbc:postgresql://" + host + ":" + port + "/" + database
                 + "?ApplicationName=myparking-provisioner"
                 + "&connectTimeout=" + CONNECT_TIMEOUT_SECONDS
-                + "&socketTimeout=" + SOCKET_TIMEOUT_SECONDS;
+                + "&socketTimeout=" + SOCKET_TIMEOUT_SECONDS
+                + "&logServerErrorDetail=false";
     }
 
     private static void requireResolved(String property, String value) {

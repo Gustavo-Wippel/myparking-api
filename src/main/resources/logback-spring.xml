@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  O log da API (plano 006, T2.1). Até o plano 006, o Spring Boot montava o Logback sozinho, sem este arquivo.
+  Ele passou a existir para acrescentar o appender do OpenTelemetry, que o Boot não traz.
+
+  O console continua igual ao de antes, montado com os mesmos arquivos que o Boot usa por dentro:
+  - no dev e nos testes, texto, com o [requestId] [tenant] [user] do logging.pattern.correlation;
+  - nos outros perfis (produção), JSON no esquema ECS (logging.structured.format.console: ecs).
+  Antes, quem escolhia entre texto e JSON era a propriedade logging.structured.format.console, vazia no dev e
+  nos testes. O Logback não tem "if" sem uma biblioteca a mais (o Janino), então a escolha passou para o
+  perfil, aqui.
+
+  O appender OTEL entrega cada linha ao OpenTelemetry da API, que a manda ao Collector junto com os traces
+  (management.logging.export.otlp.enabled). Com o envio desligado (fora do dev e nos testes), a linha é
+  descartada ali mesmo. Até o componente OpenTelemetryAppenderInstaller rodar na subida, o appender guarda as
+  linhas num buffer (1.000 por padrão; a subida do dev gera umas 60) e as entrega depois.
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <springProfile name="dev | test">
+        <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+    </springProfile>
+    <springProfile name="!(dev | test)">
+        <include resource="org/springframework/boot/logging/logback/structured-console-appender.xml"/>
+    </springProfile>
+
+    <appender name="OTEL" class="io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender">
+        <!-- Uma lista fechada, e nunca "*": uma chave nova no MDC só sai da API depois de alguém decidir
+             (RN-02 e RN-05 da análise 006). -->
+        <captureMdcAttributes>requestId,tenant,user</captureMdcAttributes>
+        <!-- Os campos do addKeyValue do SLF4J viram atributos (ex.: tenantId, from e to do logger audit). -->
+        <captureKeyValuePairAttributes>true</captureKeyValuePairAttributes>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="OTEL"/>
+    </root>
+</configuration>
