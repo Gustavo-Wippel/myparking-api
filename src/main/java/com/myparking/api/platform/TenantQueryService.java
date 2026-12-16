@@ -5,10 +5,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -42,11 +44,24 @@ public class TenantQueryService {
         this.repository = repository;
     }
 
-    /** Uma página das Empresas; {@code status} nulo significa todas. */
-    public Page<Tenant> list(TenantStatus status, Pageable pageable) {
+    /**
+     * Uma página das Empresas. Os filtros são opcionais e se somam (plano 004, T1.4): {@code status} nulo
+     * significa todos os status; {@code query} nulo ou em branco, sem busca.
+     *
+     * <p>Com {@link Pageable}, o Spring Data gera duas consultas com o mesmo {@code where}: a da página
+     * ({@code order by ... offset ? rows fetch first ? rows only}) e um {@code select count(*)}, para o total.
+     */
+    public Page<Tenant> list(TenantStatus status, String query, Pageable pageable) {
         Pageable stable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 allowedSort(pageable.getSort()).and(TIE_BREAKER));
-        return status == null ? repository.findAll(stable) : repository.findByStatus(status, stable);
+        List<Specification<Tenant>> filters = new ArrayList<>();
+        if (status != null) {
+            filters.add(TenantSpecifications.hasStatus(status));
+        }
+        if (query != null && !query.isBlank()) {
+            filters.add(TenantSpecifications.matches(query.strip()));
+        }
+        return repository.findAll(Specification.allOf(filters), stable);
     }
 
     /** A Empresa com o histórico de status, ou 404. */

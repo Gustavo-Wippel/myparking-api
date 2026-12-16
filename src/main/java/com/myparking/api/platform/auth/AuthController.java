@@ -44,14 +44,16 @@ public class AuthController {
     private final UserRepository users;
     private final JwtDecoder jwtDecoder;
     private final Clock clock;
+    private final SessionNames sessionNames;
 
     public AuthController(LoginService loginService, SessionService sessionService, UserRepository users,
-                          JwtDecoder jwtDecoder, Clock clock) {
+                          JwtDecoder jwtDecoder, Clock clock, SessionNames sessionNames) {
         this.loginService = loginService;
         this.sessionService = sessionService;
         this.users = users;
         this.jwtDecoder = jwtDecoder;
         this.clock = clock;
+        this.sessionNames = sessionNames;
     }
 
     /**
@@ -86,8 +88,10 @@ public class AuthController {
     public SessionResponse me(@AuthenticationPrincipal Jwt jwt, CsrfToken csrf) {
         publish(csrf);
         User user = users.findById(UUID.fromString(jwt.getSubject())).orElseThrow(UnauthenticatedException::new);
-        return new SessionResponse(user.getId(), user.getEmail(), jwt.getClaimAsString(JwtIssuer.ROLE),
-                jwt.getClaimAsString(JwtIssuer.TENANT), jwt.getExpiresAt());
+        String tenant = jwt.getClaimAsString(JwtIssuer.TENANT);
+        SessionNames.Names names = sessionNames.of(user.getId(), tenant);
+        return new SessionResponse(user.getId(), user.getEmail(), names.name(), jwt.getClaimAsString(JwtIssuer.ROLE),
+                user.isPlatformAdmin(), tenant, names.tenantName(), jwt.getExpiresAt());
     }
 
     /**
@@ -110,8 +114,8 @@ public class AuthController {
         Duration remaining = Duration.between(clock.instant(), result.session().getExpiresAt());
         // addHeader, e não o header do ResponseEntity: aquele SUBSTITUI os Set-Cookie já gravados (o do CSRF).
         response.addHeader(HttpHeaders.SET_COOKIE, SessionCookie.of(result.token(), remaining).toString());
-        return new SessionResponse(result.user().getId(), result.user().getEmail(), result.role(),
-                result.tenantSlug(), result.session().getExpiresAt());
+        return new SessionResponse(result.user().getId(), result.user().getEmail(), result.name(), result.role(),
+                result.user().isPlatformAdmin(), result.tenantSlug(), result.tenantName(), result.session().getExpiresAt());
     }
 
     /**

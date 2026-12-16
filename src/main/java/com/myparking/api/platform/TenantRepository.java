@@ -1,9 +1,8 @@
 package com.myparking.api.platform;
 
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 import java.util.Collection;
 import java.util.List;
@@ -13,8 +12,11 @@ import java.util.UUID;
 /**
  * Cadastro das Empresas no autenticador. Os métodos são derivados do nome: o Spring Data gera o
  * JPQL a partir dele, com os valores sempre por parâmetro.
+ *
+ * <p>{@link JpaSpecificationExecutor}: o {@code findAll(Specification, Pageable)} da lista com filtros opcionais
+ * ({@link TenantSpecifications}, plano 004, T1.4).
  */
-public interface TenantRepository extends JpaRepository<Tenant, UUID> {
+public interface TenantRepository extends JpaRepository<Tenant, UUID>, JpaSpecificationExecutor<Tenant> {
 
     boolean existsBySlug(String slug);
 
@@ -43,13 +45,6 @@ public interface TenantRepository extends JpaRepository<Tenant, UUID> {
 
     /** As Empresas num status, com os dados de conexão, em ordem de slug (migrations na subida, T3.4). */
     List<TenantConnectionView> findConnectionViewsByStatusOrderBySlug(TenantStatus status);
-
-    /**
-     * Uma página das Empresas com o status pedido. Com {@link Pageable}, o Spring Data gera duas
-     * consultas: a da página ({@code order by ... offset ? rows fetch first ? rows only}) e um
-     * {@code select count(*)} com o mesmo filtro, para o total.
-     */
-    Page<Tenant> findByStatus(TenantStatus status, Pageable pageable);
 
     /**
      * A Empresa já com o histórico carregado, num único {@code select ... left join}. O histórico

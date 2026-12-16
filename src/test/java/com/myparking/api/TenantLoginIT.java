@@ -56,7 +56,11 @@ class TenantLoginIT extends AbstractIntegrationTest {
 
         assertThat(reply.status()).isEqualTo(200);
         assertThat(reply.body()).contains("\"role\":\"MANAGER\"", "\"tenant\":\"" + A + "\"")
+                .contains("\"name\":\"Gestora da Entrada\"", "\"tenantName\":\"Entrada A\"", "\"platformAdmin\":false")
                 .doesNotContain("ticket");
+        assertThat(call(HttpMethod.GET, "/auth/me", null, null, withCookie(loginOf(reply).sessionCookie())).body())
+                .as("o /auth/me lê os mesmos nomes nos dois bancos (plano 004, T1.1)")
+                .contains("\"name\":\"Gestora da Entrada\"", "\"tenantName\":\"Entrada A\"");
         String payload = payloadOf(loginOf(reply).sessionCookie());
         assertThat(payload).contains("\"tenant\":\"" + A + "\"", "\"role\":\"MANAGER\"").doesNotContain(email);
         assertThat(sessionTenant(payload)).isEqualTo(tenantId(A));
@@ -78,13 +82,15 @@ class TenantLoginIT extends AbstractIntegrationTest {
 
         Reply inTenant = chooseTenant(ticketOf(choice), A);
         assertThat(inTenant.status()).isEqualTo(200);
-        assertThat(inTenant.body()).contains("\"role\":\"MANAGER\"", "\"tenant\":\"" + A + "\"");
+        assertThat(inTenant.body()).contains("\"role\":\"MANAGER\"", "\"tenant\":\"" + A + "\"",
+                "\"name\":\"Admin da plataforma\"", "\"tenantName\":\"Entrada A\"", "\"platformAdmin\":true");
         assertThat(tenantUser(A, adminId)).as("o cadastro do Admin, criado na primeira entrada (RN-16)")
                 .isEqualTo("Admin da plataforma|MANAGER|true|true");
 
         Reply platform = chooseTenant(ticketOf(attempt(admin, PASSWORD)), null);
         assertThat(platform.status()).isEqualTo(200);
-        assertThat(platform.body()).contains("\"role\":\"PLATFORM_ADMIN\"").doesNotContain("\"tenant\"");
+        assertThat(platform.body()).contains("\"role\":\"PLATFORM_ADMIN\"", "\"name\":\"Admin da plataforma\"", "\"platformAdmin\":true")
+                .doesNotContain("\"tenant\"", "tenantName");
     }
 
     @Test

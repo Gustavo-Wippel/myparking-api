@@ -2,6 +2,7 @@ package com.myparking.api.platform;
 
 import com.myparking.api.platform.dto.CreateTenantRequest;
 import com.myparking.api.shared.error.ApiException;
+import com.myparking.api.shared.error.GlobalExceptionHandler;
 import com.myparking.api.shared.persistence.ConstraintViolations;
 import com.myparking.api.tenancy.TenantDatabaseNames;
 import com.myparking.api.tenancy.crypto.CredentialCipher;
@@ -23,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -60,9 +62,16 @@ public class TenantProvisioningService {
      */
 
     /** Constraint → mensagem. Só as de duplicidade viram 409; qualquer outra violação é bug (500). */
-    private static final Map<String, String> DUPLICATE_CONSTRAINTS = Map.of(
-            "uk_tenant_slug", "Já existe uma Empresa com este slug.",
-            "uk_tenant_cnpj", "Já existe uma Empresa com este CNPJ.");
+    /**
+     * O campo que bateu e a mensagem dele, por constraint. O campo vai no {@code errors} do 409 (plano 004): o
+     * front mostra o erro embaixo do Slug ou do CNPJ, como faz com os 400 de validação.
+     */
+    private record Duplicate(String field, String message) {
+    }
+
+    private static final Map<String, Duplicate> DUPLICATE_CONSTRAINTS = Map.of(
+            "uk_tenant_slug", new Duplicate("slug", "Já existe uma Empresa com este slug."),
+            "uk_tenant_cnpj", new Duplicate("cnpj", "Já existe uma Empresa com este CNPJ."));
 
     private static final int MAX_REASON_LENGTH = 500; // tamanho da coluna reason
 
@@ -236,18 +245,20 @@ public class TenantProvisioningService {
             // A chave nula fica de fora: o Map.of recusa get(null) com NullPointerException,
             // o que trocaria o erro original por outro (corrigido na T2.1 do plano 002).
             String constraint = ConstraintViolations.nameOf(e);
-            String message = constraint == null ? null : DUPLICATE_CONSTRAINTS.get(constraint);
-            if (message == null) {
+            Duplicate duplicate = constraint == null ? null : DUPLICATE_CONSTRAINTS.get(constraint);
+            if (duplicate == null) {
                 throw e; // outra constraint: é bug, não duplicidade. Vira 500 no handler.
             }
-            throw alreadyExists(message, e);
+            throw alreadyExists(duplicate, e);
         }
     }
 
-    private static ApiException alreadyExists(String detail, Throwable cause) {
-        return cause == null
-                ? new ApiException(HttpStatus.CONFLICT, "TENANT_ALREADY_EXISTS", detail)
-                : new ApiException(HttpStatus.CONFLICT, "TENANT_ALREADY_EXISTS", detail, cause);
+    private static ApiException alreadyExists(Duplicate duplicate, Throwable cause) {
+        ApiException conflict = new ApiException(HttpStatus.CONFLICT, "TENANT_ALREADY_EXISTS", duplicate.message(), cause);
+        // O mesmo formato dos 400 (RFC 9457 permite campos extras). O valor digitado não vai: só o nome do campo.
+        conflict.getBody().setProperty(GlobalExceptionHandler.ERRORS,
+                List.of(new GlobalExceptionHandler.FieldViolation(duplicate.field(), duplicate.message())));
+        return conflict;
     }
 
     /**

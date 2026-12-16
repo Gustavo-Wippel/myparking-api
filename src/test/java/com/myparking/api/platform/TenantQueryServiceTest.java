@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 
 import java.util.Optional;
@@ -26,13 +27,13 @@ class TenantQueryServiceTest {
     private final TenantQueryService service = new TenantQueryService(repository);
 
     @Test
-    void semStatusListaTodasComOIdComoDesempate() {
-        when(repository.findAll(any(Pageable.class))).thenReturn(Page.empty());
+    void semFiltrosListaTodasComOIdComoDesempate() {
+        when(repository.findAll(anySpecification(), any(Pageable.class))).thenReturn(Page.empty());
 
-        service.list(null, PageRequest.of(2, 10, Sort.by(Sort.Direction.DESC, "createdAt")));
+        service.list(null, "  ", PageRequest.of(2, 10, Sort.by(Sort.Direction.DESC, "createdAt")));
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(repository).findAll(captor.capture());
+        verify(repository).findAll(anySpecification(), captor.capture());
         Pageable used = captor.getValue();
         assertThat(used.getPageNumber()).isEqualTo(2);
         assertThat(used.getPageSize()).isEqualTo(10);
@@ -40,26 +41,16 @@ class TenantQueryServiceTest {
     }
 
     @Test
-    void comStatusFiltraPeloStatus() {
-        when(repository.findByStatus(any(), any())).thenReturn(Page.empty());
-
-        service.list(TenantStatus.FAILED, PageRequest.of(0, 20));
-
-        verify(repository).findByStatus(any(), any());
-        verify(repository, never()).findAll(any(Pageable.class));
-    }
-
-    @Test
     void recusaOrdenacaoForaDaAllowlist() {
         for (String property : new String[]{"encryptedDbPassword", "dbUser", "inexistente"}) {
-            assertThatThrownBy(() -> service.list(null, PageRequest.of(0, 20, Sort.by(property))))
+            assertThatThrownBy(() -> service.list(null, null, PageRequest.of(0, 20, Sort.by(property))))
                     .isInstanceOfSatisfying(ApiException.class, ex -> {
                         assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
                         assertThat(ex.getCode()).isEqualTo("INVALID_SORT");
                         assertThat(ex.getBody().getDetail()).doesNotContain(property);
                     });
         }
-        verify(repository, never()).findAll(any(Pageable.class));
+        verify(repository, never()).findAll(anySpecification(), any(Pageable.class));
     }
 
     @Test
@@ -72,5 +63,11 @@ class TenantQueryServiceTest {
                     assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
                     assertThat(ex.getCode()).isEqualTo("TENANT_NOT_FOUND");
                 });
+    }
+
+    /** O que cada filtro faz no SQL fica no TenantSearchIT, contra um PostgreSQL de verdade. */
+    @SuppressWarnings("unchecked")
+    private static Specification<Tenant> anySpecification() {
+        return any(Specification.class);
     }
 }

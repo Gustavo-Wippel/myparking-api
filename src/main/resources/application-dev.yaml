@@ -18,6 +18,11 @@ spring:
     port: 1025
     properties:
       "[mail.smtp.starttls.required]": false
+      # Sem estes dois, o Jakarta Mail pergunta ao DNS o nome desta máquina duas vezes por e-mail (no EHLO e
+      # no Message-ID). Numa rede com o DNS reverso lento, cada pergunta levou 9 s, e cada Convite, 18 s.
+      # Só no dev: em produção, o nome do EHLO conta para o servidor de e-mail aceitar a mensagem.
+      "[mail.smtp.localhost]": localhost
+      "[mail.from]": ${myparking.mail.from}
 
 myparking:
   provisioning:

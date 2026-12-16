@@ -96,7 +96,8 @@ public class LoginService {
     }
 
     /** Uma Sessão aberta e o token que a representa. */
-    public record LoginResult(User user, Session session, String role, String tenantSlug, String token)
+    public record LoginResult(User user, Session session, String role, String tenantSlug, String token,
+                              String name, String tenantName)
             implements LoginOutcome {
     }
 
@@ -196,7 +197,7 @@ public class LoginService {
         String token = issuer.issue(user.getId(), session.getId(), PLATFORM_ADMIN, null,
                 session.getCreatedAt(), session.getExpiresAt());
         log.info("Login: Usuário {} abriu a Sessão {} (Plataforma)", user.getId(), session.getId());
-        return new LoginResult(user, session, PLATFORM_ADMIN, null, token);
+        return new LoginResult(user, session, PLATFORM_ADMIN, null, token, TenantUser.PLATFORM_ADMIN_NAME, null);
     }
 
     /**
@@ -237,7 +238,7 @@ public class LoginService {
                 session.getCreatedAt(), session.getExpiresAt());
         log.info("Login: Usuário {} abriu a Sessão {} na Empresa {} como {}{}", user.getId(), session.getId(),
                 tenant.slug(), role, user.isPlatformAdmin() ? " (Admin da plataforma, ADR 0014)" : "");
-        return new LoginResult(user, session, role, tenant.slug(), token);
+        return new LoginResult(user, session, role, tenant.slug(), token, profile.getName(), tenant.name());
     }
 
     private User checkPassword(String email, String password) {
