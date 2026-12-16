@@ -43,8 +43,9 @@ Plano 004, T7.2. **Status:** rascunho, à espera do ensaio do Gustavo.
 - **Objetivo:** segurança. O token vai no fragmento (`#token=`), que o navegador não manda ao servidor, e a página não envia o `Referer`.
 
 ### 4. O Gestor monta a Empresa
-- **Faça:** na janela anônima, o Gestor entra direto (uma Empresa só, sem escolha). Em Unidades, crie uma Unidade e defina a Tabela de preços.
+- **Faça:** na janela anônima, o Gestor entra direto (uma Empresa só, sem escolha) e cai no Início, ainda vazio. Em Unidades, crie uma Unidade com poucas Vagas (ex.: 1 de carro e 1 de moto, com a Política desligada) e defina a Tabela de preços.
 - **Mostre:**
+  - a Capacidade e a Política estão na Unidade; a Ocupação não, porque é estado vivo e vem do banco (`unit_capacity`);
   - os valores em reais e o "vigente desde" no fuso do navegador, enquanto a API guarda em UTC;
   - uma nova versão da tabela vira a vigente, e a anterior fica no histórico.
 - **Objetivo:** regras de negócio. A Estadia usa a tabela da entrada (RN-06).
@@ -55,9 +56,10 @@ Plano 004, T7.2. **Status:** rascunho, à espera do ensaio do Gustavo.
 - **Objetivo:** regras de negócio e segurança. O Operador só alcança as Unidades atribuídas a ele (RN-15 da análise 003).
 
 ### 6. Check-in e Checkout
-- **Faça:** com o Operador, em Estadias, faça o Check-in de uma placa (ex.: `bra-2e19`, que a API normaliza para `BRA2E19`), escolhendo a marca e o modelo. Tente a mesma placa de novo. Depois, o Checkout.
+- **Faça:** com o Operador, em Estadias, faça o Check-in de uma placa (ex.: `bra-2e19`, que a API normaliza para `BRA2E19`), escolhendo a marca e o modelo. Tente a mesma placa de novo. Com a Unidade de 1 Vaga de carro, tente um segundo carro: a Unidade está lotada. Depois, o Checkout.
 - **Mostre:**
   - a placa repetida dá o erro da API, com o código;
+  - o segundo carro recebe "A Unidade está lotada para carros: 1 de 1 Vagas ocupadas." (`409 UNIT_FULL`); no Início, o cartão mostra "0 livres" e "Lotada". Na janela do Gestor, ligue a Política da Unidade; o Check-in do Operador passa, e o Início mostra "2 de 1 ocupadas · 1 acima";
   - o Checkout mostra o valor calculado pela API e quem fez cada etapa;
   - durante a chamada, o botão fica desabilitado, mas a garantia contra o duplo registro é a API (o índice único e a trava).
 - **Objetivo:** regras de negócio.
