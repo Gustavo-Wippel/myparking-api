@@ -2,14 +2,14 @@
 
 O roteiro mostra, pelas telas do `myparking-web`, os quatro objetivos do PDI: a arquitetura multi-tenant, a segurança, as regras de negócio e a observabilidade. Cada passo diz o que fazer, o que mostrar e qual objetivo ele prova.
 
-Plano 004, T7.2. **Status:** rascunho, à espera do ensaio do Gustavo.
+Plano 004, T7.2; o passo 8 é do plano 006, T4.2 (o Grafana). **Status:** rascunho, à espera do ensaio do Gustavo.
 
 ## Pré-requisitos
 
 - **Docker** no ar (o Docker Desktop no Windows).
 - **Java 21** e **Node 22.22 ou mais novo**.
 - **Os dois repositórios lado a lado:** `api/` e `myparking-web/`. O front já instalado com `npm ci --ignore-scripts`.
-- **O `.env` da API** preenchido a partir do `.env.example`: as senhas dos bancos, a `TENANT_CREDENTIALS_KEY`, o `JWT_SECRET`, e o `ADMIN_EMAIL` e o `ADMIN_PASSWORD` do Admin da plataforma. O seed do `dev` cria o Admin com eles.
+- **O `.env` da API** preenchido a partir do `.env.example`: as senhas dos bancos, a `TENANT_CREDENTIALS_KEY`, o `JWT_SECRET`, e o `ADMIN_EMAIL` e o `ADMIN_PASSWORD` do Admin da plataforma. O seed do `dev` cria o Admin com eles. O login do Grafana também vem dele: `GRAFANA_ADMIN_USER` e `GRAFANA_ADMIN_PASSWORD`.
 - **O Chrome ou o Edge.** O cookie da Sessão (`__Host-session`) funciona em `http://localhost` nos dois, como o teste da análise 004 mostrou (D4). O Safari recusa o cookie ali.
 - **Duas janelas de navegador com cookies separados:** uma normal e uma anônima (InPrivate), ou dois perfis do Chrome. Cada navegador guarda uma Sessão só: um login novo na mesma janela encerra a Sessão anterior (RN-06 da análise 003). Com duas janelas, o Admin e o Gestor ficam logados ao mesmo tempo.
 - **Três terminais:** a API, o front e um livre para o log e os scripts.
@@ -21,6 +21,7 @@ Plano 004, T7.2. **Status:** rascunho, à espera do ensaio do Gustavo.
 3. Suba a API: `./mvnw spring-boot:run`. O seed recria o Admin do `.env`, a demo-a e a demo-b, e manda os Convites dos dois Gestores das demos para o Mailpit.
 4. Suba o front: `npm run dev` no `myparking-web`. Ele abre em `http://localhost:5173`.
 5. Abra o Mailpit em `http://localhost:8025`.
+6. Abra o Grafana em `http://localhost:3000` e entre com o `GRAFANA_ADMIN_USER` do `.env`. Para o dashboard ter histórico, rode `docs/scripts/gerar-trafego.sh` uns minutos antes: ele só faz leituras na demo-a e na demo-b, com um 404 de propósito por rodada.
 
 ## O roteiro
 
@@ -71,10 +72,22 @@ Plano 004, T7.2. **Status:** rascunho, à espera do ensaio do Gustavo.
 - **Mostre:** "Unidade não encontrada.": a Unidade de outra pessoa responde igual a uma que não existe (`404`), sem revelar que existe.
 - **Objetivo:** segurança e isolamento. A Empresa vem só do JWT, e nenhum header a escolhe; o teste `proofs.spec.ts` prova isso com um `X-Tenant-ID` forjado.
 
-### 8. A observabilidade pelo código
-- **Faça:** copie o `Código:` de um dos erros acima. No terminal da API, procure-o (no PowerShell: `Select-String` no log, ou Ctrl+F na saída do terminal).
-- **Mostre:** a linha do log tem `[requestId] [Empresa] [Usuário]` antes da mensagem: a mesma requisição, com quem e onde. Nenhum log tem a senha, o token ou o e-mail de uma tentativa falha.
-- **Objetivo:** logs e observabilidade.
+### 8. Do erro na tela à causa, no Grafana (plano 006)
+O caminho tem três cliques, do sintoma (a mensagem na tela) à causa (a etapa e a consulta da requisição).
+
+- **Faça:** copie o `Código:` do "Unidade não encontrada." do passo 7: é o **Id da requisição**. No Grafana, abra **Explore**, escolha o **Loki** e rode:
+  ```
+  {service_name="myparking-api"} | requestId="<o código>"
+  ```
+- **Mostre:** duas linhas, a do acesso (`GET /units/... -> 404`) e a do erro (`404 UNIT_NOT_FOUND`). Abra uma: a Empresa e o id do Usuário vêm como metadados, e nenhuma linha tem senha, token ou e-mail. A linha do erro tem o `trace_id`; a do acesso não tem, porque é escrita depois que o span da requisição fecha (ADR 0025).
+- **Faça:** na linha do erro, clique em **Trace: …**. Sem o link, abra o **Tempo** no Explore e busque `{ span.requestId = "<o código>" }`.
+- **Mostre:** a cascata da requisição, com o tempo de cada etapa: a segurança (validar o JWT, autorizar), a conexão e a consulta SQL no pool `tenant-<slug da Empresa>`. O SQL aparece com `?` no lugar dos valores: a placa e o e-mail não saem da API (ADR 0026).
+- **Faça:** abra **Dashboards → MyParking → MyParking API**. Troque a **Empresa** no topo: primeiro a Empresa nova, depois a demo-a.
+- **Mostre:**
+  - **RED:** requisições por segundo, a % de erros (o 404 que você provocou aparece no 4xx) e a duração p50/p95/p99 por Empresa. O p95 é aproximado entre as faixas de 50 ms a 2,5 s, escolhidas para a cardinalidade não explodir com milhares de Empresas (ADR 0027);
+  - **USE:** os pools `tenant-<slug>` (em uso, esperando, timeouts);
+  - **JVM:** memória, threads e GC.
+- **Objetivo:** logs e observabilidade. O mesmo id liga a tela, o log, o trace e a métrica. O Grafana junta os dados de todas as Empresas, por isso só a equipe da plataforma entra: login próprio, sem acesso anônimo e porta só local (RN-01 da análise 006). O terminal da API continua com o `[requestId] [Empresa] [Usuário]` em cada linha, como antes.
 
 ### 9. A suspensão
 - **Faça:** na janela do Admin, suspenda a Empresa nova, com um motivo. Na janela do Gestor, clique em qualquer item do menu.
@@ -112,6 +125,7 @@ Dois experimentos sem tela, no terminal livre. Servem para as perguntas de arqui
 - **Mostre:** os 23 testes passam, e o cleanup apaga só o que tem a marca `e2e`, sem tocar na Empresa do ensaio nem nas demos.
 
 ## Plano B
+- **O Grafana não abre:** a API segue funcionando sem ele, porque o envio é assíncrono e descarta o excesso (ADR 0024). O passo 8 volta a ser pelo terminal: procure o `Código:` na saída da API (Ctrl+F, ou `Select-String` no PowerShell). A linha tem `[requestId] [Empresa] [Usuário]` antes da mensagem.
 - **A tela não abre ou o login falha no navegador:** a mesma demonstração pela API, com o `curl`:
   ```bash
   source docs/scripts/login.sh

@@ -22,6 +22,11 @@ spring:
       # o autenticador fora do ar, toda requisição ficaria pendurada 30 s (visto na T3.2). 5 s é o
       # mesmo valor dos pools das Empresas (T3.3).
       connection-timeout: 5000
+      data-source-properties:
+        # O driver tira o "Detail" do Postgres da mensagem das exceções (plano 006, T2.3; D12 da análise 006).
+        # Sem isto, uma violação de unicidade vira "Key (email)=(ana@empresa.com) already exists" no log, no
+        # span e no Loki. O nome da restrição continua na mensagem, e o código que a lê segue funcionando.
+        logServerErrorDetail: false
 
   jpa:
     # Desliga o "Open Session in View": sem ele, a conexão não fica presa durante a requisição
@@ -117,5 +122,49 @@ logging:
     format:
       # Fora do dev, cada linha de log é um JSON no esquema ECS (Elastic Common Schema), lido
       # sem configuração extra pelas ferramentas de log. O MDC (requestId e, depois, tenant)
-      # vira campo do JSON. No dev, application-dev.yaml volta para o texto legível.
+      # vira campo do JSON. Quem escolhe entre o JSON e o texto (dev e testes) é o
+      # logback-spring.xml, pelo perfil (plano 006, T2.1).
       console: ecs
+
+# Observabilidade (plano 006, ADR 0024): logs, traces e métricas por OTLP/HTTP para um Collector do
+# OpenTelemetry (no dev, o container `lgtm` do docker-compose.yml). Desligado por padrão: sem um Collector
+# do outro lado, o exportador só acumularia falhas. Fora do dev, ligue com OTLP_EXPORT_ENABLED=true e
+# OTLP_ENDPOINT apontando para o Collector do ambiente. Os traces e as métricas são gerados mesmo com o
+# envio desligado (o traceId continua no MDC e nos logs do console); só não saem da API.
+management:
+  metrics:
+    distribution:
+      # A latência HTTP contada em seis faixas fixas (ADR 0027): o Prometheus calcula p50/p95/p99 por Empresa com
+      # histogram_quantile, somando as instâncias. Cada combinação de rota, método e status ganha 7 séries (as
+      # faixas e o +Inf), e não as ~50 do percentiles-histogram: é a regra de cardinalidade do ADR 0024.
+      # "2500ms", e não "2.5s": o formato simples de duração do Spring não aceita decimais.
+      slo:
+        "[http.server.requests]": 50ms,100ms,250ms,500ms,1s,2500ms
+  tracing:
+    sampling:
+      # Fração das requisições cujo trace é guardado (head sampling: decidido no começo do trace e
+      # passado adiante no header traceparent). 10% é o padrão do Spring Boot; o dev usa 100%.
+      probability: ${TRACING_SAMPLING_PROBABILITY:0.1}
+    export:
+      enabled: ${OTLP_EXPORT_ENABLED:false}
+  logging:
+    export:
+      otlp:
+        enabled: ${OTLP_EXPORT_ENABLED:false}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_ENDPOINT:http://localhost:4318}/v1/traces
+    logging:
+      export:
+        otlp:
+          endpoint: ${OTLP_ENDPOINT:http://localhost:4318}/v1/logs
+  otlp:
+    metrics:
+      export:
+        enabled: ${OTLP_EXPORT_ENABLED:false}
+        url: ${OTLP_ENDPOINT:http://localhost:4318}/v1/metrics
+        # Durações em segundos, a unidade de base do Prometheus (http_server_requests_seconds_*). O padrão do
+        # registro OTLP do Micrometer é milissegundos, o que gera nomes como http_server_requests_milliseconds_*.
+        base-time-unit: seconds

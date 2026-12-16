@@ -20,9 +20,9 @@ import java.io.IOException;
  * <p>Não é um {@code @Component}: o Spring Boot registraria qualquer {@code Filter} como filtro do servlet,
  * e ele rodaria duas vezes (uma solto, outra na cadeia do Spring Security).
  */
-class AuthenticatedUserMdcFilter extends OncePerRequestFilter {
+public class AuthenticatedUserMdcFilter extends OncePerRequestFilter {
 
-    static final String MDC_KEY = "user";
+    public static final String MDC_KEY = "user";
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

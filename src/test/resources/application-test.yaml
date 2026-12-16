@@ -1,9 +1,7 @@
 # Perfil do teste de isolamento (T6.1). Os endereços e os segredos (todos fictícios, gerados a cada
 # execução) vêm do próprio teste, pelos containers do Testcontainers: nada do .env local é lido.
+# O console em texto nos testes vem do logback-spring.xml, pelo perfil test (plano 006, T2.1).
 logging:
-  structured:
-    format:
-      console: ""
   pattern:
     correlation: "[%X{requestId:-}] [%X{tenant:-}] [%X{user:-}] "
 
@@ -16,3 +14,20 @@ spring:
     properties:
       "[mail.smtp.localhost]": localhost
       "[mail.host]": myparking.test
+
+# Testes não falam com nenhum Collector (plano 006): os três envios desligados. Os traces e as métricas
+# continuam sendo gerados, e os testes que os conferem usam registros em memória.
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      enabled: false
+  logging:
+    export:
+      otlp:
+        enabled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false

@@ -1,0 +1,15 @@
+# Provisionamento dos dashboards do MyParking (plano 006, T4.1). O Grafana lê esta pasta na subida e
+# recarrega a cada 30 s: editar o JSON no repositório basta. Os dashboards da própria imagem
+# (RED e JVM genéricos) continuam lá, em outro provider.
+apiVersion: 1
+
+providers:
+  - name: "MyParking"
+    folder: "MyParking"
+    type: file
+    disableDeletion: true
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/myparking-dashboards
+      foldersFromFilesStructure: false

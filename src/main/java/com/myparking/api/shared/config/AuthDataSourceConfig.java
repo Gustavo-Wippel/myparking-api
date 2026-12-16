@@ -1,7 +1,9 @@
 package com.myparking.api.shared.config;
 
+import com.myparking.api.shared.observability.JdbcObservation;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.persistence.EntityManagerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.boot.jpa.EntityManagerFactoryBuilder;
@@ -11,6 +13,8 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+
+import javax.sql.DataSource;
 
 /**
  * Unidade de persistência do AUTENTICADOR (cadastro de Empresas), declarada de forma explícita.
@@ -40,14 +44,28 @@ public class AuthDataSourceConfig {
      * <p>{@link DataSourceProperties} é o objeto que o Boot já preenche com {@code spring.datasource.*}
      * (url, username, password). O {@code @ConfigurationProperties} aplica por cima as opções
      * específicas do Hikari ({@code spring.datasource.hikari.*}, como o nome do pool).
+     *
+     * <p>{@code defaultCandidate = false}: ninguém recebe o pool cru por tipo. Quem pede "um DataSource" recebe o
+     * {@link #authDataSource}, com o proxy de observação na frente (plano 006, T3.1). O pool fica separado
+     * porque o {@code @ConfigurationProperties} liga as propriedades ao objeto que o método devolve: ele tem
+     * de ser o próprio Hikari, e não o proxy.
      */
-    @Bean
-    @Primary
+    @Bean(defaultCandidate = false)
     @ConfigurationProperties("spring.datasource.hikari")
-    HikariDataSource authDataSource(DataSourceProperties properties) {
+    HikariDataSource authPool(DataSourceProperties properties) {
         return properties.initializeDataSourceBuilder()
                 .type(HikariDataSource.class)
                 .build();
+    }
+
+    /**
+     * O DataSource do autenticador que a aplicação usa (o JPA, o Flyway): o pool com o proxy de observação na
+     * frente. Cada consulta vira um span com {@code jdbc.datasource.name = auth} (ADR 0026).
+     */
+    @Bean
+    @Primary
+    DataSource authDataSource(@Qualifier("authPool") HikariDataSource authPool, JdbcObservation jdbc) {
+        return jdbc.observe(authPool, "auth");
     }
 
     /**
@@ -60,7 +78,7 @@ public class AuthDataSourceConfig {
     @Bean
     @Primary
     LocalContainerEntityManagerFactoryBean authEntityManagerFactory(
-            EntityManagerFactoryBuilder builder, HikariDataSource authDataSource) {
+            EntityManagerFactoryBuilder builder, DataSource authDataSource) {
         return builder.dataSource(authDataSource)
                 .packages(PLATFORM_PACKAGE)
                 .persistenceUnit("auth")

@@ -5,7 +5,6 @@ import com.myparking.api.shared.mail.EmailSender;
 import com.myparking.api.shared.security.MinimumResponseTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.mail.MailException;
@@ -15,7 +14,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -105,18 +103,14 @@ public class PasswordService {
 
                 Se não foi você, ignore este e-mail: a sua senha continua a mesma.
                 """.formatted(email.link(RESET_PATH, token));
-        Map<String, String> mdc = MDC.getCopyOfContextMap(); // o requestId segue para o log da outra thread
+        // O requestId e o span da requisição seguem para a thread do executor pelo TaskDecorator do Boot
+        // (ContextPropagationConfig, plano 006, T3.3): o envio aparece na cascata e o log tem o mesmo requestId.
         background.execute(() -> {
-            if (mdc != null) {
-                MDC.setContextMap(mdc);
-            }
             try {
                 email.send(user.getEmail(), "Redefinição de senha do MyParking", text);
                 log.info("Link de redefinição enviado ao Usuário {}", user.getId());
             } catch (MailException e) {
                 log.warn("O link de redefinição do Usuário {} não foi enviado", user.getId());
-            } finally {
-                MDC.clear();
             }
         });
     }

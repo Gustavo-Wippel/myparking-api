@@ -18,7 +18,7 @@ class ProvisioningPropertiesTest {
 
         assertThat(properties.jdbcUrl("parking_demo_a"))
                 .isEqualTo("jdbc:postgresql://localhost:5433/parking_demo_a?ApplicationName=myparking-provisioner"
-                        + "&connectTimeout=10&socketTimeout=60");
+                        + "&connectTimeout=10&socketTimeout=60&logServerErrorDetail=false");
     }
 
     @Test

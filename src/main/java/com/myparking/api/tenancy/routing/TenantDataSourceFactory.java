@@ -1,6 +1,7 @@
 package com.myparking.api.tenancy.routing;
 
 import com.myparking.api.platform.TenantConnectionView;
+import com.myparking.api.shared.observability.JdbcObservation;
 import com.myparking.api.tenancy.TenancySettings;
 import com.myparking.api.tenancy.TenantAvailability;
 import com.myparking.api.tenancy.TenantRegistry;
@@ -8,6 +9,8 @@ import com.myparking.api.tenancy.TenantUnavailableException;
 import com.myparking.api.tenancy.crypto.CredentialCipher;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.metrics.micrometer.MicrometerMetricsTrackerFactory;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -37,6 +40,14 @@ import java.util.concurrent.ScheduledExecutorService;
  *
  * <p>A senha é decifrada aqui e entregue só ao Hikari; ela nunca vai para o log. Antes de entregar o
  * pool, confere de quem é o banco ({@link #verifyIntegrity}, T3.3b).
+ *
+ * <p>O pool sai com o proxy de observação na frente ({@link TenantPool}, plano 006, T3.1): cada consulta da
+ * Empresa vira um span com {@code jdbc.datasource.name = tenant-<slug>}. O proxy fica em cada pool, e não no
+ * roteador (ADR 0026).
+ *
+ * <p>Cada pool publica as métricas dele no {@link MeterRegistry} ({@code hikaricp_connections_*} com
+ * {@code pool=tenant-<slug>}, plano 006, T3.2). O {@code close()} do Hikari tira essas métricas do registro: um
+ * pool despejado pelo cache (ADR 0022) não deixa uma série "fantasma" parada no último valor.
  */
 @Component
 public class TenantDataSourceFactory implements DisposableBean {
@@ -50,6 +61,8 @@ public class TenantDataSourceFactory implements DisposableBean {
     private final TenantRegistry registry;
     private final CredentialCipher cipher;
     private final TenantAvailability availability;
+    private final JdbcObservation jdbc;
+    private final MicrometerMetricsTrackerFactory metrics;
 
     /**
      * A thread de manutenção compartilhada (ADR 0022). Sem ela, cada {@code HikariDataSource} cria a sua
@@ -60,10 +73,13 @@ public class TenantDataSourceFactory implements DisposableBean {
             Thread.ofPlatform().name("tenant-pools-housekeeper").daemon().factory());
 
     public TenantDataSourceFactory(TenantRegistry registry, CredentialCipher cipher,
-                                   TenantAvailability availability) {
+                                   TenantAvailability availability, JdbcObservation jdbc,
+                                   MeterRegistry meterRegistry) {
         this.registry = registry;
         this.cipher = cipher;
         this.availability = availability;
+        this.jdbc = jdbc;
+        this.metrics = new MicrometerMetricsTrackerFactory(meterRegistry);
     }
 
     /** A mesma thread agenda as novas tentativas de fechar um pool despejado ainda em uso. */
@@ -84,7 +100,7 @@ public class TenantDataSourceFactory implements DisposableBean {
      * Monta e abre o pool. O Hikari já abre a primeira conexão no construtor (fail fast): se o banco
      * não responder ou a senha não servir, a exceção sai daqui e nenhum pool é guardado.
      */
-    public HikariDataSource create(String slug) {
+    public TenantPool create(String slug) {
         TenantConnectionView connection = registry.findConnection(slug)
                 .orElseThrow(() -> new IllegalStateException("Empresa sem cadastro: " + slug));
         if (connection.dbPasswordEncrypted() == null) {
@@ -94,7 +110,9 @@ public class TenantDataSourceFactory implements DisposableBean {
 
         HikariConfig config = new HikariConfig();
         config.setPoolName("tenant-" + slug);
-        config.setJdbcUrl(connection.jdbcUrl() + "?ApplicationName=myparking-tenant");
+        // logServerErrorDetail=false: a placa ou o nome que violou uma restrição não vai para a exceção, nem
+        // dela para o log e o span (plano 006, T2.3).
+        config.setJdbcUrl(connection.jdbcUrl() + "?ApplicationName=myparking-tenant&logServerErrorDetail=false");
         config.setUsername(connection.dbUsername());
         config.setPassword(cipher.decrypt(connection.dbPasswordEncrypted(), slug));
         config.setMaximumPoolSize(MAX_POOL_SIZE);
@@ -104,17 +122,21 @@ public class TenantDataSourceFactory implements DisposableBean {
         // Uma thread de manutenção para TODOS os pools (ADR 0022), em vez de uma por Empresa. O Hikari
         // não desliga um executor que ele não criou: quem desliga é o destroy() desta fábrica.
         config.setScheduledExecutor(housekeeping);
+        // As métricas do pool (ativas, ociosas, pendentes, tempo de espera, timeouts) com a tag pool=tenant-<slug>.
+        config.setMetricsTrackerFactory(metrics);
 
         HikariDataSource pool = new HikariDataSource(config);
+        // A verificação passa pelo proxy: ela aparece na cascata da requisição que criou o pool.
+        DataSource observed = jdbc.observe(pool, config.getPoolName());
         try {
-            verifyIntegrity(pool, slug, connection.dbName());
+            verifyIntegrity(observed, slug, connection.dbName());
         } catch (RuntimeException e) {
             pool.close(); // devolve a conexão já aberta; o pool não é guardado
             throw e;
         }
         log.info("Pool {} criado e verificado ({}:{}/{}, até {} conexões)", config.getPoolName(),
                 connection.dbHost(), connection.dbPort(), connection.dbName(), MAX_POOL_SIZE);
-        return pool;
+        return new TenantPool(pool, observed);
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.myparking.api.tenancy.provisioning;
 
+import com.myparking.api.shared.observability.JdbcObservation;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,6 +21,10 @@ import javax.sql.DataSource;
  *
  * <p>Nada se conecta na inicialização: se o servidor das Empresas estiver fora do ar, a API sobe
  * normalmente (ADR 0002) e só o provisionamento falha.
+ *
+ * <p><b>Com o proxy de observação</b> (plano 006, T3.1; ADR 0026): os comandos do provisionamento (CREATE
+ * DATABASE, CREATE ROLE) aparecem na cascata do cadastro da Empresa, com {@code jdbc.datasource.name =
+ * provisioner}. O proxy repassa o {@code unwrap(PGConnection.class)}, que define a senha em hash.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(ProvisioningProperties.class)
@@ -28,12 +33,12 @@ public class ProvisionerDataSourceConfig {
     public static final String PROVISIONER_DATA_SOURCE = "provisionerDataSource";
 
     @Bean(name = PROVISIONER_DATA_SOURCE, defaultCandidate = false)
-    DataSource provisionerDataSource(ProvisioningProperties properties) {
+    DataSource provisionerDataSource(ProvisioningProperties properties, JdbcObservation jdbc) {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(
                 properties.jdbcUrl(properties.adminDatabase()),
                 properties.username(),
                 properties.password());
         dataSource.setDriverClassName("org.postgresql.Driver");
-        return dataSource;
+        return jdbc.observe(dataSource, "provisioner");
     }
 }

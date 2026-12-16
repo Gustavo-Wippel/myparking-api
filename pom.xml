@@ -29,6 +29,11 @@
 	<properties>
 		<java.version>21</java.version>
 		<bouncycastle.version>1.87</bouncycastle.version>
+		<!-- Fora do BOM do Spring Boot: a instrumentação do OpenTelemetry publica o appender como alpha. A 2.21.0
+		     é a que usa o SDK 1.55.0, o mesmo que o Boot 4.0.8 gerencia (T1.1 do plano 006). -->
+		<opentelemetry-logback-appender.version>2.21.0-alpha</opentelemetry-logback-appender.version>
+		<!-- A 2.2.x usa o micrometer-tracing 1.6, o do Boot 4.0.8; a 2.3.x já pede o Boot 4.1 (T1.1, ADR 0026). -->
+		<datasource-micrometer.version>2.2.1</datasource-micrometer.version>
 		<!-- Lido pelo Surefire e pelo Failsafe: os testes rodam em UTC, como o servidor (D23).
 		     Em produção quem garante é o main (ApiApplication); os testes não passam por ele. -->
 		<argLine>-Duser.timezone=UTC</argLine>
@@ -116,6 +121,34 @@
         <dependency>
             <groupId>com.github.ben-manes.caffeine</groupId>
             <artifactId>caffeine</artifactId>
+        </dependency>
+
+        <!-- Observabilidade (plano 006, ADR 0024): a ponte do Micrometer para o OpenTelemetry, o SDK e os
+             exportadores OTLP de traces, métricas e logs. Não traz o actuator: no Boot 4, as métricas
+             vivem no módulo spring-boot-micrometer-metrics, e nenhum endpoint /actuator é exposto. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-opentelemetry</artifactId>
+        </dependency>
+        <!-- O appender do Logback que manda cada linha de log ao OpenTelemetry (e dele ao Loki). O Spring Boot não
+             traz um: a documentação dele manda configurá-lo no logback-spring.xml e instalá-lo na subida. -->
+        <dependency>
+            <groupId>io.opentelemetry.instrumentation</groupId>
+            <artifactId>opentelemetry-logback-appender-1.0</artifactId>
+            <version>${opentelemetry-logback-appender.version}</version>
+        </dependency>
+        <!-- O proxy JDBC que transforma cada conexão e cada consulta numa observação (span na cascata). Só o
+             módulo principal, sem o starter: o proxy é ligado à mão em cada pool (ADR 0026), nunca no roteador. -->
+        <dependency>
+            <groupId>net.ttddyy.observation</groupId>
+            <artifactId>datasource-micrometer</artifactId>
+            <version>${datasource-micrometer.version}</version>
+        </dependency>
+        <!-- TestObservationRegistry: testa as observações (e os atributos que viram spans) sem Grafana. -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-observation-test</artifactId>
+            <scope>test</scope>
         </dependency>
 
         <!-- Escopo compile (padrão), e não runtime: o provisionador usa a interface PGConnection

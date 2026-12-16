@@ -53,7 +53,7 @@ class TenantRoutingDataSourceTest {
         HikariDataSource pool = idlePool();
         when(factory.create("a")).thenAnswer(invocation -> {
             Thread.sleep(200); // a criação demora: todas as threads chegam enquanto ela roda
-            return pool;
+            return pooled(pool);
         });
         TenantRoutingDataSource routing = routing(Executors.newFixedThreadPool(4), Duration.ofSeconds(5));
 
@@ -78,9 +78,9 @@ class TenantRoutingDataSourceTest {
         HikariDataSource fastPool = idlePool();
         when(factory.create("lenta")).thenAnswer(invocation -> {
             release.await(10, TimeUnit.SECONDS);
-            return slowPool;
+            return pooled(slowPool);
         });
-        when(factory.create("rapida")).thenReturn(fastPool);
+        when(factory.create("rapida")).thenReturn(pooled(fastPool));
         TenantRoutingDataSource routing = routing(Executors.newFixedThreadPool(4), Duration.ofSeconds(5));
 
         ExecutorService other = Executors.newSingleThreadExecutor();
@@ -103,7 +103,7 @@ class TenantRoutingDataSourceTest {
         HikariDataSource pool = idlePool();
         when(factory.create("a"))
                 .thenThrow(new RuntimeException("Connection refused"))
-                .thenReturn(pool);
+                .thenReturn(pooled(pool));
         TenantRoutingDataSource routing = routing(Runnable::run, Duration.ofSeconds(5));
 
         assertThatThrownBy(() -> TenantContext.callAs("a", routing::determineTargetDataSource))
@@ -126,7 +126,7 @@ class TenantRoutingDataSourceTest {
     void anIdlePoolIsClosedAfterTheExpiryAndRecreatedOnTheNextRequest() {
         HikariDataSource first = idlePool();
         HikariDataSource second = idlePool();
-        when(factory.create("a")).thenReturn(first, second);
+        when(factory.create("a")).thenReturn(pooled(first), pooled(second));
         TenantRoutingDataSource routing = routing(Runnable::run, Duration.ofSeconds(5));
 
         TenantContext.callAs("a", routing::determineTargetDataSource);
@@ -144,7 +144,7 @@ class TenantRoutingDataSourceTest {
         HikariPoolMXBean bean = mock(HikariPoolMXBean.class);
         when(pool.getHikariPoolMXBean()).thenReturn(bean);
         when(bean.getActiveConnections()).thenReturn(1, 1, 0); // em uso, em uso, devolvida
-        when(factory.create("a")).thenReturn(pool);
+        when(factory.create("a")).thenReturn(pooled(pool));
         TenantRoutingDataSource routing = routing(Runnable::run, Duration.ofMillis(300));
 
         TenantContext.callAs("a", routing::determineTargetDataSource);
@@ -164,7 +164,7 @@ class TenantRoutingDataSourceTest {
         HikariDataSource fresh = idlePool();
         Connection connection = mock(Connection.class);
         when(fresh.getConnection()).thenReturn(connection);
-        when(factory.create("a")).thenReturn(closed, fresh);
+        when(factory.create("a")).thenReturn(pooled(closed), pooled(fresh));
         TenantRoutingDataSource routing = routing(Runnable::run, Duration.ofSeconds(5));
 
         assertThat(TenantContext.callAs("a", () -> getConnection(routing))).isSameAs(connection);
@@ -188,8 +188,8 @@ class TenantRoutingDataSourceTest {
         Connection fromB = mock(Connection.class);
         when(poolA.getConnection()).thenReturn(fromA);
         when(poolB.getConnection()).thenReturn(fromB);
-        when(factory.create("demo-a")).thenReturn(poolA);
-        when(factory.create("demo-b")).thenReturn(poolB);
+        when(factory.create("demo-a")).thenReturn(pooled(poolA));
+        when(factory.create("demo-b")).thenReturn(pooled(poolB));
         TenantRoutingDataSource routing = routing(Runnable::run, Duration.ofSeconds(5));
 
         assertThat(TenantContext.callAs("demo-a", () -> getConnection(routing))).isSameAs(fromA);
@@ -204,7 +204,7 @@ class TenantRoutingDataSourceTest {
         HikariDataSource pool = idlePool();
         SQLException timeout = new java.sql.SQLTransientConnectionException("tenant-a - Connection is not available");
         when(pool.getConnection()).thenThrow(timeout);
-        when(factory.create("a")).thenReturn(pool);
+        when(factory.create("a")).thenReturn(pooled(pool));
         TenantRoutingDataSource routing = routing(Runnable::run, Duration.ofSeconds(5));
 
         assertThatThrownBy(() -> TenantContext.callAs("a", () -> getConnection(routing)))
@@ -218,6 +218,11 @@ class TenantRoutingDataSourceTest {
                 factory, IDLE_EXPIRY, ticker, executor, housekeeping, retryCloseEvery);
         created.add(routing);
         return routing;
+    }
+
+    /** O pool simulado nas duas faces do {@link TenantPool}: aqui não há proxy de observação. */
+    private static TenantPool pooled(HikariDataSource pool) {
+        return new TenantPool(pool, pool);
     }
 
     private static HikariDataSource idlePool() {

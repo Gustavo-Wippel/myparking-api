@@ -1,9 +1,12 @@
 package com.myparking.api.tenancy.routing;
 
+import com.myparking.api.shared.observability.JdbcObservation;
 import com.myparking.api.tenancy.TenantAvailability;
 import com.myparking.api.tenancy.TenantRegistry;
 import com.myparking.api.tenancy.TenantUnavailableException;
 import com.myparking.api.tenancy.crypto.CredentialCipher;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 
 import javax.sql.DataSource;
@@ -24,7 +27,8 @@ class TenantDataSourceFactoryIntegrityTest {
 
     private final TenantAvailability availability = new TenantAvailability();
     private final TenantDataSourceFactory factory = new TenantDataSourceFactory(
-            mock(TenantRegistry.class), mock(CredentialCipher.class), availability);
+            mock(TenantRegistry.class), mock(CredentialCipher.class), availability,
+            JdbcObservation.with(ObservationRegistry.NOOP), new SimpleMeterRegistry());
 
     @Test
     void theRightDatabasePasses() throws Exception {

@@ -60,6 +60,33 @@ services:
       - "1025:1025"
       - "8025:8025"
 
+  # Observabilidade (plano 006, ADR 0024): um container com o Collector do OpenTelemetry, o Loki (logs),
+  # o Tempo (traces), o Prometheus (métricas) e o Grafana, já ligados entre si. Imagem para dev e
+  # demonstração, segundo a própria Grafana. A API envia os três sinais por OTLP/HTTP na 4318.
+  #   Grafana: http://localhost:3000 (login do .env)
+  lgtm:
+    image: grafana/otel-lgtm:0.43.0
+    container_name: myparking-lgtm
+    environment:
+      # Por padrão a imagem entra SEM login, como Admin (run-grafana.sh). O Grafana junta os dados de
+      # todas as Empresas: só a equipe da plataforma entra (RN-01 da análise 006).
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?defina GRAFANA_ADMIN_USER no .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?defina GRAFANA_ADMIN_PASSWORD no .env}
+    ports:
+      # Só nesta máquina: ninguém na rede abre o Grafana nem envia sinais falsos ao Collector.
+      - "127.0.0.1:3000:3000" # Grafana
+      - "127.0.0.1:4317:4317" # OTLP/gRPC
+      - "127.0.0.1:4318:4318" # OTLP/HTTP (o que a API usa)
+    volumes:
+      # Logs, traces, métricas e o banco do Grafana sobrevivem a um restart (D10). Para zerar:
+      # docker compose down -v (apaga também os bancos do dev!) ou docker volume rm api_lgtm-data.
+      - lgtm-data:/data
+      # O dashboard do MyParking (T4.1), carregado na subida pelo provisionamento de arquivos do Grafana.
+      - ./docker/lgtm/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/myparking.yaml:ro
+      - ./docker/lgtm/dashboards:/otel-lgtm/myparking-dashboards:ro
+
 volumes:
   auth-data:
   tenants-data:
+  lgtm-data:
