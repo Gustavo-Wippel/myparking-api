@@ -6,7 +6,7 @@ Plano 004, T7.2; o passo 8 é do plano 006, T4.2 (o Grafana). **Status:** rascun
 
 ## Pré-requisitos
 
-- **Docker** no ar (o Docker Desktop no Windows).
+- **Docker** no ar (o Docker Desktop no Windows). No Linux, o passo a passo do zero está em [rodar-no-linux.md](rodar-no-linux.md).
 - **Java 21** e **Node 22.22 ou mais novo**.
 - **Os dois repositórios lado a lado:** `api/` e `myparking-web/`. O front já instalado com `npm ci --ignore-scripts`.
 - **O `.env` da API** preenchido a partir do `.env.example`: as senhas dos bancos, a `TENANT_CREDENTIALS_KEY`, o `JWT_SECRET`, e o `ADMIN_EMAIL` e o `ADMIN_PASSWORD` do Admin da plataforma. O seed do `dev` cria o Admin com eles. O login do Grafana também vem dele: `GRAFANA_ADMIN_USER` e `GRAFANA_ADMIN_PASSWORD`.
